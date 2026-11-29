@@ -7,11 +7,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { StressCareProvider, useStressCare } from './src/context/StressCareContext';
 import { LightColors, DarkColors } from './src/theme/colors';
 
-import { Header } from './src/components/Header';
 import { BottomNavBar } from './src/components/BottomNavBar';
 
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
 import { AuthScreen } from './src/screens/AuthScreen';
+import { ProfileCompleteScreen } from './src/screens/ProfileCompleteScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { MonitoringScreen } from './src/screens/MonitoringScreen';
 import { AnalyticsScreen } from './src/screens/AnalyticsScreen';
@@ -23,7 +23,6 @@ import { CalibrationModal } from './src/overlays/CalibrationModal';
 import { GuidedBreathingOverlay } from './src/overlays/GuidedBreathingOverlay';
 import { AudioPlayerOverlay } from './src/overlays/AudioPlayerOverlay';
 import { PssQuestionnaireOverlay } from './src/overlays/PssQuestionnaireOverlay';
-import { MigraineRiskOverlay } from './src/overlays/MigraineRiskOverlay';
 import { NotificationsOverlay } from './src/overlays/NotificationsOverlay';
 import { FeedbackOverlay } from './src/overlays/FeedbackOverlay';
 import { AuthOverlay } from './src/overlays/AuthOverlay';
@@ -43,8 +42,6 @@ const MainAppContent: React.FC = () => {
           </View>
         ) : null}
 
-        <Header />
-
         <View style={styles.screenContainer}>
           {currentTab === 'DASHBOARD' && <DashboardScreen />}
           {currentTab === 'MONITORING' && <MonitoringScreen />}
@@ -60,7 +57,6 @@ const MainAppContent: React.FC = () => {
         <GuidedBreathingOverlay />
         <AudioPlayerOverlay />
         <PssQuestionnaireOverlay />
-        <MigraineRiskOverlay />
         <NotificationsOverlay />
         <FeedbackOverlay />
         <AuthOverlay />
@@ -97,6 +93,15 @@ const RootNavigator: React.FC = () => {
       <>
         <StatusBar style={isDarkMode ? 'light' : 'dark'} />
         <AuthScreen />
+      </>
+    );
+  }
+
+  if (appPhase === 'profile_complete') {
+    return (
+      <>
+        <StatusBar style={isDarkMode ? 'light' : 'dark'} />
+        <ProfileCompleteScreen />
       </>
     );
   }

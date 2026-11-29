@@ -1,0 +1,65 @@
+{
+  "Non-stress": {
+    "precision": 0.981651376146789,
+    "recall": 0.9907407407407407,
+    "f1-score": 0.9861751152073732,
+    "support": 108.0
+  },
+  "Stress": {
+    "precision": 0.9666666666666667,
+    "recall": 0.9354838709677419,
+    "f1-score": 0.9508196721311475,
+    "support": 31.0
+  },
+  "accuracy": 0.9784172661870504,
+  "macro avg": {
+    "precision": 0.9741590214067278,
+    "recall": 0.9631123058542412,
+    "f1-score": 0.9684973936692604,
+    "support": 139.0
+  },
+  "weighted avg": {
+    "precision": 0.9783094625217257,
+    "recall": 0.9784172661870504,
+    "f1-score": 0.9782900883342581,
+    "support": 139.0
+  },
+  "confusion_matrix": [
+    [
+      107,
+      1
+    ],
+    [
+      2,
+      29
+    ]
+  ],
+  "balanced_accuracy": 0.9631123058542412,
+  "split": {
+    "train_subjects": [
+      "S11",
+      "S13",
+      "S14",
+      "S15",
+      "S16",
+      "S17",
+      "S5",
+      "S7",
+      "S8"
+    ],
+    "validation_subjects": [
+      "S2",
+      "S3",
+      "S9"
+    ],
+    "test_subjects": [
+      "S10",
+      "S4",
+      "S6"
+    ],
+    "train_rows": 427,
+    "validation_rows": 138,
+    "test_rows": 139,
+    "smote_train_rows": 662
+  }
+}

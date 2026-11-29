@@ -2,7 +2,8 @@
   "expo": {
     "name": "StressCare",
     "slug": "stresscare-mobile",
-    "version": "1.0.0",
+    "version": "1.2.4",
+    "scheme": "stresscare",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -24,6 +25,7 @@
       }
     },
     "android": {
+      "versionCode": 8,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#deeeff"
@@ -35,6 +37,7 @@
         "android.permission.BLUETOOTH_CONNECT",
         "android.permission.BLUETOOTH_SCAN",
         "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.VIBRATE",
         "android.permission.FOREGROUND_SERVICE"
       ]
@@ -43,7 +46,8 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      "expo-font"
+      "expo-font",
+      "react-native-ble-plx"
     ]
   }
 }

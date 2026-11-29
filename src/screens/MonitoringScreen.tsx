@@ -1,333 +1,359 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Switch,
 } from 'react-native';
 import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useStressCare } from '../context/StressCareContext';
-import { LightColors, DarkColors } from '../theme/colors';
+import { LightColors, DarkColors, ThemeColors } from '../theme/colors';
 import { SparklineChart } from '../components/SparklineChart';
 
-export const MonitoringScreen: React.FC = () => {
-  const { vitals, isDarkMode, openOverlay, showToast } = useStressCare();
-  const colors = isDarkMode ? DarkColors : LightColors;
+function withFallback(series: number[], latest: number): number[] {
+  if (series.length >= 2) return series;
+  const v = Number.isFinite(latest) ? latest : 0;
+  return [v, v];
+}
 
-  const [sensorPPG, setSensorPPG] = useState(true);
-  const [sensorGSR, setSensorGSR] = useState(true);
-  const [sensorTemp, setSensorTemp] = useState(true);
-  const [sensorAccel, setSensorAccel] = useState(true);
+export const MonitoringScreen: React.FC = () => {
+  const { vitals, waveforms, isDarkMode, openOverlay, mlPrediction, mlWindowProgress, isLiveBle } =
+    useStressCare();
+  const colors = isDarkMode ? DarkColors : LightColors;
+  const [sessionSeconds, setSessionSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!vitals.isBandConnected) {
+      setSessionSeconds(0);
+      return;
+    }
+    const id = setInterval(() => setSessionSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [vitals.isBandConnected]);
+
+  const hrWave = useMemo(
+    () => withFallback(waveforms.heartRate, vitals.heartRate || 70),
+    [waveforms.heartRate, vitals.heartRate]
+  );
+  const gsrWave = useMemo(
+    () => withFallback(waveforms.gsr, vitals.gsrMicrosiemens),
+    [waveforms.gsr, vitals.gsrMicrosiemens]
+  );
+  const tempWave = useMemo(
+    () => withFallback(waveforms.temp, vitals.skinTempCelsius),
+    [waveforms.temp, vitals.skinTempCelsius]
+  );
+  const motionWave = useMemo(
+    () => withFallback(waveforms.accel, vitals.accelMagnitude),
+    [waveforms.accel, vitals.accelMagnitude]
+  );
+
+  const modelLabel = mlPrediction
+    ? mlPrediction.labelText === 'Stress'
+      ? 'Stress'
+      : 'No Stress'
+    : null;
+  const stressColor =
+    modelLabel === 'Stress' ? '#EF4444' : modelLabel === 'No Stress' ? '#16A34A' : colors.textMuted;
+
+  const mins = Math.floor(sessionSeconds / 60);
+  const secs = sessionSeconds % 60;
+  const duration = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.contentContainer}
+      contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Stream Status Header */}
-      <View style={[styles.statusCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <View style={styles.statusTopRow}>
-          <View style={styles.deviceInfo}>
-            <MaterialCommunityIcons name="bluetooth" size={20} color={colors.primary} />
-            <View>
-              <Text style={[styles.deviceName, { color: colors.textPrimary }]}>{vitals.deviceName}</Text>
-              <Text style={[styles.deviceSub, { color: colors.textSecondary }]}>
-                {vitals.isBandConnected ? 'Streaming Real-Time Packets' : 'Disconnected'}
+      {/* Session telemetry bar */}
+      <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+        <View style={styles.sessionRow}>
+          <View>
+            <View style={styles.liveRow}>
+              <View
+                style={[
+                  styles.liveDot,
+                  { backgroundColor: vitals.isBandConnected ? '#22C55E' : colors.textMuted },
+                ]}
+              />
+              <Text style={[styles.liveText, { color: colors.textPrimary }]}>
+                {vitals.isBandConnected ? 'LIVE TELEMETRY' : 'BAND OFFLINE'}
               </Text>
             </View>
+            <Text style={[styles.deviceName, { color: colors.textPrimary }]}>{vitals.deviceName}</Text>
+            <Text style={[styles.deviceSub, { color: colors.textSecondary }]}>
+              Session {duration}
+              {modelLabel
+                ? ` • ${modelLabel}`
+                : isLiveBle
+                  ? ` • Window ${Math.round(mlWindowProgress * 100)}%`
+                  : ''}
+            </Text>
           </View>
           <TouchableOpacity
-            style={[styles.pairButton, { backgroundColor: colors.surfaceSoft, borderColor: colors.cardBorder }]}
+            style={[styles.bleBtn, { backgroundColor: colors.surfaceSoft, borderColor: colors.cardBorder }]}
             onPress={() => openOverlay('BLE_PAIRING')}
           >
-            <Text style={[styles.pairButtonText, { color: colors.primary }]}>BLE Settings</Text>
+            <MaterialCommunityIcons name="bluetooth" size={16} color={colors.primary} />
+            <Text style={[styles.bleBtnText, { color: colors.primary }]}>BLE</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={styles.statsRow}>
-          <View style={styles.statBox}>
-            <Text style={[styles.statValue, { color: colors.textPrimary }]}>50 Hz</Text>
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>Sampling Rate</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={[styles.statValue, { color: colors.textPrimary }]}>-64 dBm</Text>
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>BLE RSSI</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={[styles.statValue, { color: colors.textPrimary }]}>{vitals.batteryPercent}%</Text>
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>Band Battery</Text>
-          </View>
-          <View style={styles.statBox}>
-            <Text style={[styles.statValue, { color: colors.accent }]}>0.01%</Text>
-            <Text style={[styles.statLabel, { color: colors.textMuted }]}>Packet Drop</Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Real-time Photoplethysmography (PPG) Waveform */}
-      <View style={[styles.waveformCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <View style={styles.waveHeader}>
-          <View>
-            <Text style={[styles.waveTitle, { color: colors.textPrimary }]}>PPG Cardiac Pulse Wave</Text>
-            <Text style={[styles.waveSub, { color: colors.textSecondary }]}>
-              Infrared / Red optical reflection absorption
-            </Text>
-          </View>
-          <Text style={[styles.currentMetric, { color: '#ef4444' }]}>{vitals.heartRate} BPM</Text>
-        </View>
-        <SparklineChart
-          data={[70, 72, 75, 82, 68, 71, 74, 80, 69, 73, vitals.heartRate]}
-          color="#ef4444"
-          height={65}
-        />
-      </View>
-
-      {/* Real-time Electrodermal GSR Waveform */}
-      <View style={[styles.waveformCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <View style={styles.waveHeader}>
-          <View>
-            <Text style={[styles.waveTitle, { color: colors.textPrimary }]}>Galvanic Skin Response (GSR)</Text>
-            <Text style={[styles.waveSub, { color: colors.textSecondary }]}>
-              Sympathetic eccrine sweat gland conductance
-            </Text>
-          </View>
-          <Text style={[styles.currentMetric, { color: '#0284c7' }]}>{vitals.gsrMicrosiemens} μS</Text>
-        </View>
-        <SparklineChart
-          data={[2.1, 2.2, 2.3, 2.2, 2.4, 2.5, 2.3, 2.4, vitals.gsrMicrosiemens]}
-          color="#0284c7"
-          height={65}
-        />
-      </View>
-
-      {/* Real-time Skin Thermistor */}
-      <View style={[styles.waveformCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <View style={styles.waveHeader}>
-          <View>
-            <Text style={[styles.waveTitle, { color: colors.textPrimary }]}>Peripheral Skin Temperature</Text>
-            <Text style={[styles.waveSub, { color: colors.textSecondary }]}>
-              Micro-vasoconstriction stress indicator
-            </Text>
-          </View>
-          <Text style={[styles.currentMetric, { color: '#f59e0b' }]}>{vitals.skinTempCelsius} °C</Text>
-        </View>
-        <SparklineChart
-          data={[34.0, 34.1, 34.1, 34.2, 34.1, 34.2, vitals.skinTempCelsius]}
-          color="#f59e0b"
-          height={65}
-        />
-      </View>
-
-      {/* Sensor Channel Hardware Switches */}
-      <View style={[styles.sensorConfigCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <Text style={[styles.configTitle, { color: colors.textPrimary }]}>Active Telemetry Channels</Text>
-        <Text style={[styles.configSub, { color: colors.textSecondary }]}>
-          Toggle individual hardware sensors to optimize wearable battery life
-        </Text>
-
-        <View style={styles.switchRow}>
-          <View>
-            <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>PPG Optical Pulse Sensor</Text>
-            <Text style={[styles.switchSub, { color: colors.textMuted }]}>Continuous Heart Rate & HRV</Text>
-          </View>
-          <Switch
-            value={sensorPPG}
-            onValueChange={setSensorPPG}
-            thumbColor={sensorPPG ? colors.primary : '#ccc'}
-            trackColor={{ false: '#767577', true: colors.primaryLight }}
+        <View style={[styles.statsRow, { borderTopColor: colors.cardBorder }]}>
+          <Stat
+            label="Stress"
+            value={modelLabel ?? (isLiveBle ? '…' : '--')}
+            color={stressColor}
+            muted={colors.textMuted}
           />
-        </View>
-
-        <View style={styles.switchRow}>
-          <View>
-            <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>GSR Conductance Electrodes</Text>
-            <Text style={[styles.switchSub, { color: colors.textMuted }]}>Phasic stress spikes & tonic arousal</Text>
-          </View>
-          <Switch
-            value={sensorGSR}
-            onValueChange={setSensorGSR}
-            thumbColor={sensorGSR ? colors.primary : '#ccc'}
-            trackColor={{ false: '#767577', true: colors.primaryLight }}
-          />
-        </View>
-
-        <View style={styles.switchRow}>
-          <View>
-            <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>Thermistor Sensor</Text>
-            <Text style={[styles.switchSub, { color: colors.textMuted }]}>Skin temperature drift tracking</Text>
-          </View>
-          <Switch
-            value={sensorTemp}
-            onValueChange={setSensorTemp}
-            thumbColor={sensorTemp ? colors.primary : '#ccc'}
-            trackColor={{ false: '#767577', true: colors.primaryLight }}
-          />
-        </View>
-
-        <View style={styles.switchRow}>
-          <View>
-            <Text style={[styles.switchLabel, { color: colors.textPrimary }]}>3-Axis Accelerometer (IMU)</Text>
-            <Text style={[styles.switchSub, { color: colors.textMuted }]}>Motion artifact noise reduction</Text>
-          </View>
-          <Switch
-            value={sensorAccel}
-            onValueChange={setSensorAccel}
-            thumbColor={sensorAccel ? colors.primary : '#ccc'}
-            trackColor={{ false: '#767577', true: colors.primaryLight }}
-          />
+          <Stat label="HR" value={`${vitals.heartRate}`} color={colors.heartRate} muted={colors.textMuted} />
+          <Stat label="Battery" value={`${vitals.batteryPercent}%`} color={colors.textPrimary} muted={colors.textMuted} />
+          <Stat label="RSSI" value="-64" color={colors.textPrimary} muted={colors.textMuted} />
         </View>
       </View>
 
-      {/* Recalibrate Baseline Card */}
-      <TouchableOpacity
-        style={[styles.calibPrompt, { backgroundColor: colors.surfaceSoft, borderColor: colors.cardBorder }]}
-        onPress={() => openOverlay('CALIBRATION')}
-        activeOpacity={0.8}
-      >
-        <Feather name="refresh-cw" size={20} color={colors.primary} />
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.calibTitle, { color: colors.textPrimary }]}>Re-Calibrate Sensor Baseline</Text>
-          <Text style={[styles.calibSub, { color: colors.textSecondary }]}>
-            Run 60s resting baseline when switching wrist or environments.
-          </Text>
-        </View>
-        <Feather name="chevron-right" size={18} color={colors.textMuted} />
-      </TouchableOpacity>
+      <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>REAL-TIME SENSOR OSCILLOSCOPES</Text>
+
+      <OscilloscopeCard
+        title="Photoplethysmography (MAX30102 PPG)"
+        reading={`${vitals.heartRate} BPM`}
+        subtitle="Cardiac pulse waves with beat-to-beat variability extraction"
+        accent={colors.heartRate}
+        icon={<Ionicons name="heart" size={18} color={colors.heartRate} />}
+        wave={hrWave}
+        colors={colors}
+      />
+
+      <OscilloscopeCard
+        title="Galvanic Skin Response (Grove GSR)"
+        reading={`${Number(vitals.gsrMicrosiemens || 0).toFixed(1)} µS`}
+        subtitle="Electrodermal sympathetic conductance & sweat gland activation"
+        accent={colors.gsr}
+        icon={<MaterialCommunityIcons name="waves" size={18} color={colors.gsr} />}
+        wave={gsrWave}
+        colors={colors}
+      />
+
+      <OscilloscopeCard
+        title="Infrared Skin Temperature (MLX90614)"
+        reading={`${Number(vitals.skinTempCelsius || 0).toFixed(1)} °C`}
+        subtitle="Peripheral microvascular vasoconstriction tracking"
+        accent={colors.skinTemp}
+        icon={<MaterialCommunityIcons name="thermometer" size={18} color={colors.skinTemp} />}
+        wave={tempWave}
+        colors={colors}
+      />
+
+      <OscilloscopeCard
+        title="6-Axis Motion / IMU (MPU6050)"
+        reading={`${Number(vitals.accelMagnitude ?? 0.12).toFixed(2)} g`}
+        subtitle="Body stillness & micro-tremor motion artifact compensation"
+        accent={colors.motion}
+        icon={<Feather name="trending-up" size={18} color={colors.motion} />}
+        wave={motionWave}
+        colors={colors}
+      />
+
+      {/* Action buttons */}
+      <View style={styles.actions}>
+        <TouchableOpacity
+          style={[styles.outlineBtn, { borderColor: colors.cardBorder, backgroundColor: colors.cardBackground }]}
+          onPress={() => openOverlay('CALIBRATION')}
+        >
+          <Feather name="sliders" size={18} color={colors.textPrimary} />
+          <Text style={[styles.outlineBtnText, { color: colors.textPrimary }]}>Calibrate</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
+          onPress={() => openOverlay('GUIDED_BREATHING')}
+        >
+          <MaterialCommunityIcons name="weather-windy" size={18} color="#fff" />
+          <Text style={styles.primaryBtnText}>Box Breathing</Text>
+        </TouchableOpacity>
+      </View>
     </ScrollView>
   );
 };
 
+const Stat = ({
+  label,
+  value,
+  color,
+  muted,
+}: {
+  label: string;
+  value: string;
+  color: string;
+  muted: string;
+}) => (
+  <View style={styles.statBox}>
+    <Text style={[styles.statValue, { color }]}>{value}</Text>
+    <Text style={[styles.statLabel, { color: muted }]}>{label}</Text>
+  </View>
+);
+
+const OscilloscopeCard = ({
+  title,
+  reading,
+  subtitle,
+  accent,
+  icon,
+  wave,
+  colors,
+}: {
+  title: string;
+  reading: string;
+  subtitle: string;
+  accent: string;
+  icon: React.ReactNode;
+  wave: number[];
+  colors: ThemeColors;
+}) => (
+  <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+    <View style={styles.oscHeader}>
+      <View style={styles.oscTitleRow}>
+        {icon}
+        <Text style={[styles.oscTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+          {title}
+        </Text>
+      </View>
+      <Text style={[styles.oscReading, { color: accent }]}>{reading}</Text>
+    </View>
+    <SparklineChart data={wave} color={accent} height={64} showArea={false} strokeWidth={3} />
+    <Text style={[styles.oscSub, { color: colors.textSecondary }]}>{subtitle}</Text>
+  </View>
+);
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  contentContainer: {
-    padding: 16,
+  container: { flex: 1 },
+  content: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
     paddingBottom: 24,
-    gap: 16,
+    gap: 12,
   },
-  statusCard: {
-    borderRadius: 18,
-    padding: 16,
+  card: {
+    borderRadius: 16,
+    padding: 14,
     borderWidth: 1,
   },
-  statusTopRow: {
+  sessionRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 14,
   },
-  deviceInfo: {
+  liveRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
+  },
+  liveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  liveText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.8,
   },
   deviceName: {
     fontSize: 16,
     fontWeight: '700',
+    marginTop: 4,
   },
   deviceSub: {
     fontSize: 11,
     marginTop: 2,
   },
-  pairButton: {
+  bleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderRadius: 12,
     borderWidth: 1,
   },
-  pairButtonText: {
+  bleBtnText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   statsRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    marginTop: 12,
     paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.05)',
   },
-  statBox: {
-    alignItems: 'center',
-  },
-  statValue: {
-    fontSize: 14,
+  statBox: { alignItems: 'center' },
+  statValue: { fontSize: 14, fontWeight: '700' },
+  statLabel: { fontSize: 10, marginTop: 2 },
+  sectionLabel: {
+    fontSize: 11,
     fontWeight: '700',
+    letterSpacing: 1,
+    marginTop: 4,
   },
-  statLabel: {
-    fontSize: 10,
-    marginTop: 2,
-  },
-  waveformCard: {
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-  },
-  waveHeader: {
+  oscHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 8,
+    gap: 8,
   },
-  waveTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  waveSub: {
-    fontSize: 11,
-    marginTop: 2,
-  },
-  currentMetric: {
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  sensorConfigCard: {
-    borderRadius: 18,
-    padding: 18,
-    borderWidth: 1,
-  },
-  configTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  configSub: {
-    fontSize: 11,
-    marginTop: 2,
-    marginBottom: 14,
-  },
-  switchRow: {
+  oscTitleRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.05)',
+    gap: 8,
+    flex: 1,
   },
-  switchLabel: {
+  oscTitle: {
     fontSize: 13,
     fontWeight: '600',
+    flex: 1,
   },
-  switchSub: {
-    fontSize: 10,
-    marginTop: 1,
-  },
-  calibPrompt: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 12,
-  },
-  calibTitle: {
-    fontSize: 14,
+  oscReading: {
+    fontSize: 15,
     fontWeight: '700',
   },
-  calibSub: {
+  oscSub: {
     fontSize: 11,
-    marginTop: 2,
+    marginTop: 6,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  outlineBtn: {
+    flex: 1,
+    height: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  outlineBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  primaryBtn: {
+    flex: 1.2,
+    height: 48,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  primaryBtnText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

@@ -5,7 +5,7 @@ export type MainTab =
   | 'INTERVENTIONS'
   | 'PROFILE';
 
-export type AppPhase = 'onboarding' | 'auth' | 'main';
+export type AppPhase = 'onboarding' | 'auth' | 'profile_complete' | 'main';
 
 export type ActiveOverlay =
   | 'NONE'
@@ -33,6 +33,36 @@ export interface LiveVitals {
   batteryPercent: number;
   isBandConnected: boolean;
   deviceName: string;
+  motionLevel: string;
+}
+
+export interface HistoryPoint {
+  time: string;
+  stress: number;
+  hr: number;
+  hrv: number;
+  gsr: number;
+  temp: number;
+}
+
+/** Rolling live samples for sparkline / oscilloscope charts */
+export interface WaveformBuffers {
+  heartRate: number[];
+  gsr: number[];
+  temp: number[];
+  accel: number[];
+  stress: number[];
+}
+
+export interface StoredSession {
+  id: number;
+  label: string;
+  startTime: number;
+  durationSeconds: number;
+  avgStress: number;
+  avgHeartRate: number;
+  avgGsr: number;
+  avgTemp: number;
 }
 
 export interface CalibrationStep {
@@ -64,4 +94,34 @@ export interface DiscoveredDevice {
   name: string;
   rssi: number;
   batteryLevel: number;
+}
+
+export interface BleConnectionState {
+  isScanning: boolean;
+  isConnecting: boolean;
+  connectedDeviceId: string | null;
+  lastError: string | null;
+  lastRawPacket: string | null;
+  irValue: number;
+}
+
+/** Latest on-device TFLite window prediction (60s non-overlapping). */
+export interface MlPredictionState {
+  probabilityStress: number;
+  labelText: 'Non-stress' | 'Stress';
+  stressScore: number;
+  category: StressCategory;
+  quality: 'OK' | 'PROVISIONAL' | 'INSUFFICIENT';
+  modelVersion: string;
+  windowStartMs: number;
+  windowEndMs: number;
+  timestamp: number;
+  windowProgress: number;
+}
+
+/** Latest ESP32 RF11 prediction (from BLE DML/DP) — super-admin dual compare. */
+export interface DeviceMlState {
+  labelText: 'Stress' | 'No Stress' | 'Waiting' | 'Invalid';
+  probabilityPct: number | null;
+  timestamp: number;
 }

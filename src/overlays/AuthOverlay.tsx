@@ -19,10 +19,42 @@ export const AuthOverlay: React.FC = () => {
   const [email, setEmail] = useState('sarah.jenkins@hospital.org');
   const [password, setPassword] = useState('password123');
 
-  const handleAuthSubmit = () => {
-    completeAuth('Sarah Jenkins');
-    showToast(isRegister ? 'Account created and synced with cloud!' : 'Signed in as Sarah Jenkins, M.D.');
-    closeOverlay();
+  const handleAuthSubmit = async () => {
+    try {
+      const { signInWithEmail, signUpWithEmail } = await import('../services/AuthService');
+      if (isRegister) {
+        const result = await signUpWithEmail({
+          email: email.trim(),
+          password,
+          fullName: 'Sarah Jenkins',
+        });
+        if (!result.ok) {
+          showToast(result.error || 'Sign up failed');
+          return;
+        }
+        completeAuth({
+          name: result.name || 'Sarah Jenkins',
+          email: result.email || email.trim(),
+          isSuperAdmin: false,
+        });
+        showToast('Account created!');
+      } else {
+        const result = await signInWithEmail(email.trim(), password);
+        if (!result.ok) {
+          showToast(result.error || 'Sign in failed');
+          return;
+        }
+        completeAuth({
+          name: result.name || 'User',
+          email: result.email || email.trim(),
+          isSuperAdmin: !!result.isSuperAdmin,
+        });
+        showToast(`Signed in as ${result.name || 'User'}`);
+      }
+      closeOverlay();
+    } catch (e: any) {
+      showToast(e?.message || 'Auth error');
+    }
   };
 
   return (

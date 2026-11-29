@@ -7,6 +7,19 @@ Cross-platform StressCare app for wearable stress monitoring, interventions, and
 2. **Login / Sign up**
 3. **Main app** (Dashboard, Monitoring, Analytics, Interventions, Profile)
 
+## ESP32 BLE (live heart rate)
+Firmware: `../sketch_jan9a/sketch_jan9a.ino` advertises as **`STRESSCARE_BAND`**.
+
+| Item | Value |
+|---|---|
+| Service UUID | `4fafc201-1fb5-459e-8fcc-c5c9c331914b` |
+| Characteristic | `beb5483e-36e1-4688-b7f5-ea07361b26aa` (NOTIFY) |
+| Payload | `BPM:72, IR:12345` |
+
+In the app: **Profile / BLE Settings → Scan → Connect** to `STRESSCARE_BAND`. Dashboard HR updates live (no cloud backend).
+
+Phone APK (standalone, no Metro): `builds/StressCare-release.apk`
+
 ## Setup
 ```bash
 npm install

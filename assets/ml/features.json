@@ -1,0 +1,29 @@
+{
+  "window_seconds": 60,
+  "non_overlapping": true,
+  "feature_order": [
+    "BVP_Mean",
+    "BVP_Std",
+    "EDA_Mean",
+    "EDA_Std",
+    "TEMP_Mean",
+    "TEMP_Std",
+    "ACC_Mean",
+    "ACC_Std",
+    "ACC_Magnitude_Mean",
+    "ACC_Magnitude_Std",
+    "HR_Est_BPM",
+    "HRV_RMSSD_Est_ms",
+    "HRV_SDNN_Est_ms"
+  ],
+  "label_mapping": {
+    "0": "Non-stress",
+    "1": "Stress"
+  },
+  "threshold": 0.5,
+  "input_dtype": "float32",
+  "input_shape": [
+    1,
+    13
+  ]
+}

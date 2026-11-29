@@ -1,0 +1,10 @@
+# Minimal Supabase CLI config — migrations live in ./migrations
+# Docs: https://supabase.com/docs/guides/cli/managing-environments
+
+project_id = "eoumrpsjuqyteqbqzcsv"
+
+[api]
+enabled = true
+
+[db]
+major_version = 15

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -6,392 +6,330 @@ import {
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
-import { Feather, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useStressCare } from '../context/StressCareContext';
 import { LightColors, DarkColors } from '../theme/colors';
-import { SparklineChart } from '../components/SparklineChart';
+import { TrendChart } from '../components/TrendChart';
+import { DonutChart } from '../components/DonutChart';
+import { databaseService } from '../services/DatabaseService';
 
 type TimeRange = 'Day' | 'Week' | 'Month';
 
+const FALLBACK_TREND = [
+  { label: 'Mon', value: 38 },
+  { label: 'Tue', value: 58 },
+  { label: 'Wed', value: 44 },
+  { label: 'Thu', value: 72 },
+  { label: 'Fri', value: 62 },
+  { label: 'Sat', value: 32 },
+  { label: 'Sun', value: 29 },
+];
+
+function stressBadge(avg: number) {
+  if (avg < 40) return { color: '#16A34A', label: `${avg}% Stress` };
+  if (avg < 70) return { color: '#F59E0B', label: `${avg}% Stress` };
+  return { color: '#EF4444', label: `${avg}% Stress` };
+}
+
 export const AnalyticsScreen: React.FC = () => {
-  const { isDarkMode, pssResults, openOverlay } = useStressCare();
+  const {
+    isDarkMode,
+    storedSessions,
+    historyPoints,
+    waveforms,
+    vitals,
+    refreshStoredData,
+  } = useStressCare();
   const colors = isDarkMode ? DarkColors : LightColors;
 
   const [timeRange, setTimeRange] = useState<TimeRange>('Week');
+  const [dbTrend, setDbTrend] = useState<{ label: string; value: number }[]>([]);
+
+  useEffect(() => {
+    refreshStoredData();
+    databaseService
+      .getDailyStressAverages(7)
+      .then((rows) => {
+        if (rows.length >= 2) setDbTrend(rows);
+      })
+      .catch(() => {});
+  }, [storedSessions.length, waveforms.stress.length]);
+
+  const trendData = useMemo(() => {
+    if (dbTrend.length >= 2) return dbTrend;
+
+    // Live session trend from rolling stress samples
+    if (waveforms.stress.length >= 2) {
+      const step = Math.max(1, Math.floor(waveforms.stress.length / 7));
+      const labels = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7'];
+      return labels.map((label, i) => {
+        const slice = waveforms.stress.slice(i * step, i * step + step);
+        const avg =
+          slice.length > 0
+            ? Math.round(slice.reduce((a, b) => a + b, 0) / slice.length)
+            : Math.round(waveforms.stress[waveforms.stress.length - 1] || 0);
+        return { label, value: avg };
+      });
+    }
+
+    if (historyPoints.length >= 2) {
+      return historyPoints.slice(-7).map((p, i) => ({
+        label: p.time || `T${i + 1}`,
+        value: p.stress,
+      }));
+    }
+
+    return FALLBACK_TREND;
+  }, [dbTrend, waveforms.stress, historyPoints]);
+
+  const donutSegments = useMemo(() => {
+    const samples =
+      waveforms.stress.length > 0
+        ? waveforms.stress
+        : historyPoints.map((p) => p.stress);
+    if (samples.length < 3) {
+      return [
+        { label: 'Low Stress', percent: 35, color: '#16A34A' },
+        { label: 'Moderate Stress', percent: 45, color: '#F59E0B' },
+        { label: 'High Stress', percent: 20, color: '#EF4444' },
+      ];
+    }
+    let low = 0;
+    let mod = 0;
+    let high = 0;
+    samples.forEach((s) => {
+      if (s < 40) low += 1;
+      else if (s < 70) mod += 1;
+      else high += 1;
+    });
+    const total = samples.length || 1;
+    return [
+      { label: 'Low Stress', percent: Math.round((low / total) * 100), color: '#16A34A' },
+      { label: 'Moderate Stress', percent: Math.round((mod / total) * 100), color: '#F59E0B' },
+      { label: 'High Stress', percent: Math.round((high / total) * 100), color: '#EF4444' },
+    ].map((seg) => ({ ...seg, percent: Math.max(1, seg.percent) }));
+  }, [waveforms.stress, historyPoints]);
+
+  const avgHr = useMemo(() => {
+    if (waveforms.heartRate.length) {
+      return Math.round(
+        waveforms.heartRate.reduce((s, v) => s + v, 0) / waveforms.heartRate.length
+      );
+    }
+    if (!historyPoints.length) return vitals.heartRate || 74;
+    return Math.round(historyPoints.reduce((s, p) => s + p.hr, 0) / historyPoints.length);
+  }, [waveforms.heartRate, historyPoints, vitals.heartRate]);
+
+  const avgGsr = useMemo(() => {
+    if (waveforms.gsr.length) {
+      return Number(
+        (waveforms.gsr.reduce((s, v) => s + v, 0) / waveforms.gsr.length).toFixed(2)
+      );
+    }
+    if (!historyPoints.length) return vitals.gsrMicrosiemens;
+    return Number(
+      (historyPoints.reduce((s, p) => s + p.gsr, 0) / historyPoints.length).toFixed(2)
+    );
+  }, [waveforms.gsr, historyPoints, vitals.gsrMicrosiemens]);
+
+  const avgTemp = useMemo(() => {
+    if (waveforms.temp.length) {
+      return Number(
+        (waveforms.temp.reduce((s, v) => s + v, 0) / waveforms.temp.length).toFixed(1)
+      );
+    }
+    if (!historyPoints.length) return vitals.skinTempCelsius;
+    return Number(
+      (historyPoints.reduce((s, p) => s + p.temp, 0) / historyPoints.length).toFixed(1)
+    );
+  }, [waveforms.temp, historyPoints, vitals.skinTempCelsius]);
+
+  const trendAvg = useMemo(() => {
+    if (!trendData.length) return Math.round(vitals.stressScore || 0);
+    return Math.round(trendData.reduce((s, d) => s + d.value, 0) / trendData.length);
+  }, [trendData, vitals.stressScore]);
 
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.contentContainer}
+      contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Time Range Filter Bar */}
-      <View style={[styles.filterBar, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        {(['Day', 'Week', 'Month'] as TimeRange[]).map((range) => {
-          const isSelected = timeRange === range;
-          return (
-            <TouchableOpacity
-              key={range}
-              style={[
-                styles.filterTab,
-                isSelected && { backgroundColor: colors.primary },
-              ]}
-              onPress={() => setTimeRange(range)}
-            >
-              <Text
-                style={[
-                  styles.filterTabText,
-                  { color: isSelected ? '#ffffff' : colors.textSecondary },
-                ]}
-              >
-                {range}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      <Text style={[styles.pageTitle, { color: colors.textPrimary }]}>History & Insights</Text>
 
-      {/* Summary Stat Card */}
-      <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <View style={styles.cardHeader}>
-          <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Average Stress Level</Text>
-          <View style={[styles.trendBadge, { backgroundColor: '#10b98120' }]}>
-            <Feather name="trending-down" size={13} color="#10b981" />
-            <Text style={styles.trendBadgeText}>-14% vs last week</Text>
+      {/* Day / Week / Month chips */}
+      <View style={styles.chipRow}>
+            {(['Day', 'Week', 'Month'] as TimeRange[]).map((range) => {
+              const selected = timeRange === range;
+              return (
+                <TouchableOpacity
+                  key={range}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: selected ? colors.primary : colors.cardBackground,
+                      borderColor: colors.cardBorder,
+                    },
+                  ]}
+                  onPress={() => setTimeRange(range)}
+                >
+                  <Text style={{ color: selected ? '#fff' : colors.textSecondary, fontWeight: selected ? '700' : '500', fontSize: 13 }}>
+                    {range}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        </View>
 
-        <View style={styles.scoreRow}>
-          <Text style={[styles.bigScore, { color: colors.textPrimary }]}>36</Text>
-          <Text style={[styles.bigScale, { color: colors.textMuted }]}>/ 100</Text>
-          <View style={styles.scoreCategoryTag}>
-            <Text style={{ color: colors.accent, fontWeight: '700', fontSize: 13 }}>Low-Moderate</Text>
+          {/* 7-Day Trend from SQLite */}
+          <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+            <TrendChart data={trendData} height={130} avgLabel={`Avg: ${trendAvg}%`} />
           </View>
-        </View>
 
-        <Text style={[styles.summaryText, { color: colors.textSecondary }]}>
-          Your sympathetic stress activation remained predominantly in the relaxed parasympathetic zone.
-        </Text>
-
-        {/* Breakdown distribution bar */}
-        <View style={styles.distributionContainer}>
-          <Text style={[styles.distLabel, { color: colors.textMuted }]}>Time Distribution</Text>
-          <View style={styles.barWrapper}>
-            <View style={[styles.barSegment, { flex: 0.65, backgroundColor: '#10b981' }]} />
-            <View style={[styles.barSegment, { flex: 0.25, backgroundColor: '#f59e0b' }]} />
-            <View style={[styles.barSegment, { flex: 0.1, backgroundColor: '#ef4444' }]} />
+          {/* Donut distribution */}
+          <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+            <DonutChart segments={donutSegments} />
           </View>
-          <View style={styles.legendRow}>
-            <Text style={[styles.legendItem, { color: colors.textSecondary }]}>● Normal (65%)</Text>
-            <Text style={[styles.legendItem, { color: colors.textSecondary }]}>● Elevated (25%)</Text>
-            <Text style={[styles.legendItem, { color: colors.textSecondary }]}>● High (10%)</Text>
-          </View>
-        </View>
-      </View>
 
-      {/* Circadian Diurnal Stress Trend */}
-      <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Hourly Stress Trend</Text>
-        <Text style={[styles.cardSubtitle, { color: colors.textSecondary }]}>
-          Phasic sympathetic peaks observed around 11:30 AM and 3:45 PM
-        </Text>
-        <SparklineChart
-          data={[24, 22, 20, 28, 42, 65, 48, 38, 56, 42, 30, 26]}
-          color={colors.primary}
-          height={90}
-        />
-        <View style={styles.timeAxis}>
-          <Text style={[styles.axisText, { color: colors.textMuted }]}>6 AM</Text>
-          <Text style={[styles.axisText, { color: colors.textMuted }]}>10 AM</Text>
-          <Text style={[styles.axisText, { color: colors.textMuted }]}>2 PM</Text>
-          <Text style={[styles.axisText, { color: colors.textMuted }]}>6 PM</Text>
-          <Text style={[styles.axisText, { color: colors.textMuted }]}>10 PM</Text>
-        </View>
-      </View>
-
-      {/* Sleep & Nocturnal Recovery */}
-      <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Sleep & Autonomic Recovery</Text>
-            <Text style={[styles.cardSubtitle, { color: colors.textSecondary }]}>
-              Overnight parasympathetic restoration index
-            </Text>
-          </View>
-          <Ionicons name="moon" size={20} color="#8b5cf6" />
-        </View>
-
-        <View style={styles.sleepMetricsRow}>
-          <View style={[styles.sleepBox, { backgroundColor: colors.surfaceSoft }]}>
-            <Text style={[styles.sleepVal, { color: colors.textPrimary }]}>7h 42m</Text>
-            <Text style={[styles.sleepLbl, { color: colors.textMuted }]}>Total Duration</Text>
-          </View>
-          <View style={[styles.sleepBox, { backgroundColor: colors.surfaceSoft }]}>
-            <Text style={[styles.sleepVal, { color: '#10b981' }]}>86%</Text>
-            <Text style={[styles.sleepLbl, { color: colors.textMuted }]}>Sleep Efficiency</Text>
-          </View>
-          <View style={[styles.sleepBox, { backgroundColor: colors.surfaceSoft }]}>
-            <Text style={[styles.sleepVal, { color: colors.primary }]}>62 ms</Text>
-            <Text style={[styles.sleepLbl, { color: colors.textMuted }]}>Nocturnal HRV</Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Migraine Correlation Card */}
-      <TouchableOpacity
-        style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
-        onPress={() => openOverlay('MIGRAINE_DETAIL')}
-        activeOpacity={0.8}
-      >
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>Migraine Risk Correlation</Text>
-            <Text style={[styles.cardSubtitle, { color: colors.textSecondary }]}>
-              Multi-factorial bio-trigger analysis
-            </Text>
-          </View>
-          <Feather name="alert-triangle" size={18} color="#f59e0b" />
-        </View>
-
-        <Text style={[styles.summaryText, { color: colors.textSecondary }]}>
-          Barometric pressure stability and normalized sleep quality have kept your 24-hour migraine risk low (22%).
-        </Text>
-        <View style={styles.cardActionRow}>
-          <Text style={[styles.linkText, { color: colors.primary }]}>View detailed trigger model</Text>
-          <Feather name="chevron-right" size={14} color={colors.primary} />
-        </View>
-      </TouchableOpacity>
-
-      {/* PSS-10 Clinical Questionnaire Logs */}
-      <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <View style={styles.cardHeader}>
-          <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>PSS-10 Assessment Logs</Text>
-          <TouchableOpacity onPress={() => openOverlay('PSS_QUESTIONNAIRE')}>
-            <Text style={[styles.linkText, { color: colors.primary }]}>+ New Test</Text>
-          </TouchableOpacity>
-        </View>
-
-        {pssResults.map((item, idx) => (
-          <View
-            key={idx}
-            style={[
-              styles.logItem,
-              { borderTopColor: colors.cardBorder, borderTopWidth: idx > 0 ? 1 : 0 },
-            ]}
-          >
-            <View>
-              <Text style={[styles.logTitle, { color: colors.textPrimary }]}>
-                Clinical Score: {item.score} / 40
-              </Text>
-              <Text style={[styles.logDate, { color: colors.textMuted }]}>
-                {new Date(item.timestamp).toLocaleDateString()} • Mood: {item.mood || 'Normal'}
-              </Text>
+          {/* Summary metrics — live SQLite averages */}
+          <View style={styles.metricsRow}>
+            <View style={[styles.metricCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+              <Text style={[styles.metricTitle, { color: colors.textMuted }]}>Avg Heart Rate</Text>
+              <Text style={[styles.metricValue, { color: colors.textPrimary }]}>{avgHr} BPM</Text>
+              <Text style={[styles.metricSub, { color: colors.heartRate }]}>From stored readings</Text>
             </View>
-            <View
-              style={[
-                styles.categoryBadge,
-                {
-                  backgroundColor:
-                    item.category === 'HIGH'
-                      ? '#ef444420'
-                      : item.category === 'MODERATE'
-                      ? '#f59e0b20'
-                      : '#10b98120',
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: '700',
-                  color:
-                    item.category === 'HIGH'
-                      ? '#ef4444'
-                      : item.category === 'MODERATE'
-                      ? '#f59e0b'
-                      : '#10b981',
-                }}
-              >
-                {item.category}
-              </Text>
+            <View style={[styles.metricCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+              <Text style={[styles.metricTitle, { color: colors.textMuted }]}>Avg Skin Temp</Text>
+              <Text style={[styles.metricValue, { color: colors.textPrimary }]}>{avgTemp} °C</Text>
+              <Text style={[styles.metricSub, { color: colors.skinTemp }]}>GSR {avgGsr} µS</Text>
             </View>
           </View>
-        ))}
-      </View>
+
+          <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>RECENT SESSIONS</Text>
+
+          {storedSessions.length === 0 ? (
+            <View style={[styles.sessionCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+              <Text style={[styles.sessionMeta, { color: colors.textMuted }]}>
+                Telemetry sessions are saved to SQLite while the wearable is connected.
+              </Text>
+            </View>
+          ) : (
+            storedSessions.map((session) => {
+              const badge = stressBadge(session.avgStress);
+              const dateStr = new Date(session.startTime).toLocaleString(undefined, {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              });
+              return (
+                <View
+                  key={session.id}
+                  style={[styles.sessionCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.sessionTitle, { color: colors.textPrimary }]}>{session.label}</Text>
+                    <Text style={[styles.sessionMeta, { color: colors.textMuted }]}>
+                      {dateStr} • {Math.max(1, Math.round(session.durationSeconds / 60))} mins
+                    </Text>
+                    <Text style={[styles.sessionMeta, { color: colors.textMuted }]}>
+                      GSR {session.avgGsr} µS • Temp {session.avgTemp} °C
+                    </Text>
+                  </View>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <View style={[styles.badge, { backgroundColor: badge.color + '26' }]}>
+                      <Text style={{ color: badge.color, fontSize: 11, fontWeight: '700' }}>{badge.label}</Text>
+                    </View>
+                    <Text style={[styles.sessionHr, { color: colors.textMuted }]}>
+                      Avg HR: {session.avgHeartRate} bpm
+                    </Text>
+                  </View>
+                </View>
+              );
+            })
+          )}
     </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  contentContainer: {
-    padding: 16,
+  container: { flex: 1 },
+  content: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
     paddingBottom: 24,
-    gap: 16,
+    gap: 14,
   },
-  filterBar: {
-    flexDirection: 'row',
-    borderRadius: 14,
-    padding: 4,
-    borderWidth: 1,
-  },
-  filterTab: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterTabText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  card: {
-    borderRadius: 18,
-    padding: 18,
-    borderWidth: 1,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  cardSubtitle: {
-    fontSize: 11,
-    marginTop: 2,
-    marginBottom: 10,
-  },
-  trendBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  trendBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#10b981',
-  },
-  scoreRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 6,
-    marginVertical: 6,
-  },
-  bigScore: {
-    fontSize: 36,
+  pageTitle: {
+    fontSize: 22,
     fontWeight: '800',
   },
-  bigScale: {
+  chipRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  card: {
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+  },
+  metricsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  metricCard: {
+    flex: 1,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    gap: 3,
+  },
+  metricTitle: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  metricValue: {
+    fontSize: 20,
+    fontWeight: '700',
+  },
+  metricSub: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1,
+    marginTop: 2,
+  },
+  sessionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    gap: 10,
+  },
+  sessionTitle: {
     fontSize: 14,
     fontWeight: '600',
   },
-  scoreCategoryTag: {
-    marginLeft: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
-  },
-  summaryText: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 4,
-  },
-  distributionContainer: {
-    marginTop: 16,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.05)',
-  },
-  distLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    marginBottom: 8,
-  },
-  barWrapper: {
-    flexDirection: 'row',
-    height: 10,
-    borderRadius: 5,
-    overflow: 'hidden',
-  },
-  barSegment: {
-    height: '100%',
-  },
-  legendRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8,
-  },
-  legendItem: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  timeAxis: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 4,
-    marginTop: 6,
-  },
-  axisText: {
-    fontSize: 10,
-    fontWeight: '500',
-  },
-  sleepMetricsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 10,
-  },
-  sleepBox: {
-    flex: 1,
-    padding: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  sleepVal: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  sleepLbl: {
-    fontSize: 10,
-    marginTop: 2,
-  },
-  cardActionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 10,
-  },
-  linkText: {
+  sessionMeta: {
     fontSize: 12,
-    fontWeight: '700',
+    marginTop: 3,
   },
-  logItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
-  logTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  logDate: {
-    fontSize: 11,
-    marginTop: 2,
-  },
-  categoryBadge: {
+  badge: {
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+  sessionHr: {
+    fontSize: 10,
+    marginTop: 4,
   },
 });

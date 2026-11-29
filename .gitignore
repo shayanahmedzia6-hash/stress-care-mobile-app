@@ -12,22 +12,33 @@ expo-env.d.ts
 # android/
 # ios/
 
-# Env / secrets
+# Env / secrets — never commit
 .env
 .env.*
 !.env.example
+*creds*.txt
+supabase creds.txt
+google .png
+google-services.json
+GoogleService-Info.plist
+*.pem
+*.p12
 
 # OS / IDE
 .DS_Store
+Thumbs.db
 *.iml
 .idea/
 .vscode/
+.cursor/
 
 # Debug / logs
 npm-debug.*
 yarn-debug.*
 yarn-error.*
 *.log
+*.swp
+*.tmp
 
 # Native leftovers
 *.jks
@@ -43,3 +54,13 @@ build/
 android/local.properties
 
 builds/
+
+# Firmware build artifacts
+sketch_jan9a/build/
+*.elf
+*.bin
+*.map
+
+# Supabase CLI local cache
+supabase/.temp/
+

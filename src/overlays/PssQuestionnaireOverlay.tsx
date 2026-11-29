@@ -162,7 +162,7 @@ export const PssQuestionnaireOverlay: React.FC = () => {
                   color: colors.textPrimary,
                 },
               ]}
-              placeholder="e.g. Preparing for major presentation; sleep disrupted..."
+              placeholder="e.g. Preparing for major presentation; heavy workload..."
               placeholderTextColor={colors.textMuted}
               multiline
               value={notes}

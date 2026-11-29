@@ -31,9 +31,9 @@ const steps = [
   },
   {
     icon: 'shield-check',
-    title: 'Migraine & Sleep Analytics',
+    title: 'On-Device Stress Model',
     description:
-      'Predictive 24-hour migraine triggers correlated with local barometric pressure shifts and nocturnal sleep deficits.',
+      'Every 60 seconds the phone classifies a sensor window as Stress or No Stress using the trained TFLite model.',
   },
 ];
 

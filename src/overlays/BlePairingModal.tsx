@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,33 +11,54 @@ import {
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useStressCare } from '../context/StressCareContext';
 import { LightColors, DarkColors } from '../theme/colors';
-import { DiscoveredDevice } from '../types';
+import { bleService, STRESSCARE_DEVICE_NAME } from '../services/BleService';
 
 export const BlePairingModal: React.FC = () => {
-  const { activeOverlay, closeOverlay, isDarkMode, vitals, toggleBandConnection } = useStressCare();
+  const {
+    activeOverlay,
+    closeOverlay,
+    isDarkMode,
+    vitals,
+    bleState,
+    discoveredDevices,
+    startBleScan,
+    stopBleScan,
+    connectBleDevice,
+    disconnectBleDevice,
+    isLiveBle,
+    showToast,
+  } = useStressCare();
   const colors = isDarkMode ? DarkColors : LightColors;
+  const visible = activeOverlay === 'BLE_PAIRING';
+  const bleReady = bleService.isAvailable();
 
-  const [isScanning, setIsScanning] = useState(false);
-  const [devices, setDevices] = useState<DiscoveredDevice[]>([
-    { id: '1', name: 'StressCare Band X1 (Active)', rssi: -64, batteryLevel: 88 },
-    { id: '2', name: 'StressCare Prototype B2', rssi: -78, batteryLevel: 42 },
-    { id: '3', name: 'Empatica E4 BioSensor', rssi: -85, batteryLevel: 95 },
-  ]);
+  useEffect(() => {
+    if (!visible) return;
+    if (!bleService.isAvailable()) {
+      showToast('BLE needs a dev build (Expo Go mein native Bluetooth nahi hota)');
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        if (!cancelled) await startBleScan();
+      } catch {
+        // startBleScan already toasts
+      }
+    })();
+    return () => {
+      cancelled = true;
+      stopBleScan();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
 
-  const handleScan = () => {
-    setIsScanning(true);
-    setTimeout(() => {
-      setIsScanning(false);
-      setDevices((prev) => [
-        ...prev,
-        { id: String(Date.now()), name: 'StressCare Band X2 (Discovered)', rssi: -71, batteryLevel: 75 },
-      ]);
-    }, 2000);
-  };
+  const isStressCare = (name: string) =>
+    name.toUpperCase().includes('STRESSCARE') || name === STRESSCARE_DEVICE_NAME;
 
   return (
     <Modal
-      visible={activeOverlay === 'BLE_PAIRING'}
+      visible={visible}
       animationType="slide"
       transparent
       onRequestClose={closeOverlay}
@@ -57,52 +78,99 @@ export const BlePairingModal: React.FC = () => {
           </View>
 
           <Text style={[styles.modalSub, { color: colors.textSecondary }]}>
-            Ensure your StressCare wearable band is powered on and within 5 meters.
+            Power on your ESP32 band ({STRESSCARE_DEVICE_NAME}). Place finger on MAX30102 for live BPM.
           </Text>
 
-          {/* Scan Action */}
+          {!bleReady ? (
+            <View style={[styles.connectedBanner, { backgroundColor: colors.surfaceSoft, borderColor: colors.danger }]}>
+              <Feather name="alert-circle" size={16} color={colors.danger} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.connectedTitle, { color: colors.textPrimary }]}>
+                  Expo Go: Bluetooth unavailable
+                </Text>
+                <Text style={[styles.connectedMeta, { color: colors.textMuted }]}>
+                  Auth/UI works here. For live BLE use a dev build (`npx expo run:android`).
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {isLiveBle || vitals.isBandConnected ? (
+            <View style={[styles.connectedBanner, { backgroundColor: colors.surfaceSoft, borderColor: colors.accent }]}>
+              <Feather name="check-circle" size={16} color={colors.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.connectedTitle, { color: colors.textPrimary }]}>
+                  {vitals.deviceName}
+                </Text>
+                <Text style={[styles.connectedMeta, { color: colors.textMuted }]}>
+                  Live BPM: {vitals.heartRate || '--'}
+                  {bleState.irValue ? `  •  IR: ${bleState.irValue}` : ''}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.connectBtn, { backgroundColor: colors.danger }]}
+                onPress={disconnectBleDevice}
+              >
+                <Text style={styles.connectBtnText}>Disconnect</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           <TouchableOpacity
             style={[styles.scanButton, { backgroundColor: colors.surfaceSoft, borderColor: colors.cardBorder }]}
-            onPress={handleScan}
-            disabled={isScanning}
+            onPress={startBleScan}
+            disabled={bleState.isScanning || bleState.isConnecting}
           >
-            {isScanning ? (
+            {bleState.isScanning ? (
               <ActivityIndicator size="small" color={colors.primary} />
             ) : (
               <Feather name="refresh-cw" size={16} color={colors.primary} />
             )}
             <Text style={[styles.scanButtonText, { color: colors.primary }]}>
-              {isScanning ? 'Scanning BLE Advertisements...' : 'Scan for Nearby Wearables'}
+              {bleState.isScanning ? 'Scanning for STRESSCARE_BAND...' : 'Scan Nearby BLE Devices'}
             </Text>
           </TouchableOpacity>
 
-          {/* Devices List */}
+          {bleState.lastError ? (
+            <Text style={[styles.errorText, { color: colors.danger }]}>{bleState.lastError}</Text>
+          ) : null}
+
           <Text style={[styles.listHeading, { color: colors.textMuted }]}>
-            AVAILABLE SENSORS ({devices.length})
+            AVAILABLE DEVICES ({discoveredDevices.length})
           </Text>
 
           <FlatList
-            data={devices}
+            data={discoveredDevices}
             keyExtractor={(item) => item.id}
             style={styles.deviceList}
+            ListEmptyComponent={
+              <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                {bleState.isScanning
+                  ? 'Looking for ESP32 advertisements...'
+                  : 'No devices yet. Tap Scan and keep the band nearby.'}
+              </Text>
+            }
             renderItem={({ item }) => {
-              const isCurrent = item.name.includes('Active');
+              const target = isStressCare(item.name);
+              const isCurrent = bleState.connectedDeviceId === item.id;
               return (
                 <View
                   style={[
                     styles.deviceItem,
                     {
-                      borderColor: isCurrent ? colors.primary : colors.cardBorder,
-                      backgroundColor: isCurrent ? colors.surfaceSoft : 'transparent',
+                      borderColor: target ? colors.primary : colors.cardBorder,
+                      backgroundColor: target ? colors.surfaceSoft : 'transparent',
                     },
                   ]}
                 >
                   <View style={{ flex: 1 }}>
                     <Text style={[styles.deviceItemName, { color: colors.textPrimary }]}>
                       {item.name}
+                      {target ? '  ★' : ''}
                     </Text>
                     <Text style={[styles.deviceItemSpecs, { color: colors.textMuted }]}>
-                      RSSI: {item.rssi} dBm • Battery: {item.batteryLevel}%
+                      RSSI: {item.rssi} dBm
+                      {target ? ' • StressCare ESP32' : ''}
                     </Text>
                   </View>
 
@@ -111,18 +179,30 @@ export const BlePairingModal: React.FC = () => {
                       styles.connectBtn,
                       {
                         backgroundColor: isCurrent ? colors.accent : colors.primary,
+                        opacity: bleState.isConnecting ? 0.6 : 1,
                       },
                     ]}
-                    onPress={toggleBandConnection}
+                    disabled={bleState.isConnecting}
+                    onPress={() => connectBleDevice(item.id)}
                   >
-                    <Text style={styles.connectBtnText}>
-                      {isCurrent ? (vitals.isBandConnected ? 'Connected' : 'Reconnect') : 'Pair'}
-                    </Text>
+                    {bleState.isConnecting && bleState.connectedDeviceId === item.id ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Text style={styles.connectBtnText}>
+                        {isCurrent ? 'Connected' : 'Connect'}
+                      </Text>
+                    )}
                   </TouchableOpacity>
                 </View>
               );
             }}
           />
+
+          {bleState.lastRawPacket ? (
+            <Text style={[styles.rawPacket, { color: colors.textMuted }]}>
+              Last packet: {bleState.lastRawPacket}
+            </Text>
+          ) : null}
 
           <TouchableOpacity
             style={[styles.closeDoneBtn, { backgroundColor: colors.primary }]}
@@ -146,7 +226,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
-    maxHeight: '80%',
+    maxHeight: '85%',
     borderWidth: 1,
   },
   modalHeader: {
@@ -166,8 +246,25 @@ const styles = StyleSheet.create({
   },
   modalSub: {
     fontSize: 12,
-    marginBottom: 16,
+    marginBottom: 14,
     lineHeight: 16,
+  },
+  connectedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+  },
+  connectedTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  connectedMeta: {
+    fontSize: 11,
+    marginTop: 2,
   },
   scanButton: {
     flexDirection: 'row',
@@ -177,11 +274,15 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 14,
     borderWidth: 1,
-    marginBottom: 16,
+    marginBottom: 12,
   },
   scanButtonText: {
     fontSize: 13,
     fontWeight: '600',
+  },
+  errorText: {
+    fontSize: 12,
+    marginBottom: 8,
   },
   listHeading: {
     fontSize: 11,
@@ -190,7 +291,12 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   deviceList: {
-    maxHeight: 220,
+    maxHeight: 240,
+  },
+  emptyText: {
+    fontSize: 12,
+    textAlign: 'center',
+    paddingVertical: 20,
   },
   deviceItem: {
     flexDirection: 'row',
@@ -213,11 +319,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 10,
+    minWidth: 88,
+    alignItems: 'center',
   },
   connectBtnText: {
     color: '#ffffff',
     fontSize: 12,
     fontWeight: '700',
+  },
+  rawPacket: {
+    fontSize: 11,
+    marginTop: 8,
+    fontFamily: 'monospace',
   },
   closeDoneBtn: {
     paddingVertical: 14,

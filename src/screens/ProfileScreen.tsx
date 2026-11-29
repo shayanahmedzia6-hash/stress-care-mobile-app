@@ -7,10 +7,21 @@ import {
   TouchableOpacity,
   Switch,
   ActivityIndicator,
+  TextInput,
 } from 'react-native';
 import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useStressCare } from '../context/StressCareContext';
 import { LightColors, DarkColors } from '../theme/colors';
+import { bleService } from '../services/BleService';
+import {
+  compareSemverLike,
+  crc32Bytes,
+  downloadFirmwareBin,
+} from '../services/FirmwareOtaService';
+import {
+  restFetchActiveFirmware,
+  restPublishFirmware,
+} from '../lib/supabase';
 
 export const ProfileScreen: React.FC = () => {
   const {
@@ -22,12 +33,81 @@ export const ProfileScreen: React.FC = () => {
     triggerSync,
     showToast,
     userName,
+    userEmail,
     logout,
+    isLiveBle,
+    startBandHapticTest,
+    stopBandHapticTest,
+    isSuperAdmin,
+    dualMlCompare,
+    setDualMlCompare,
+    bypassSensorFilters,
+    setBypassSensorFilters,
+    bleState,
   } = useStressCare();
   const colors = isDarkMode ? DarkColors : LightColors;
 
   const [notifEnabled, setNotifEnabled] = useState(true);
   const [hapticEnabled, setHapticEnabled] = useState(true);
+  const [hapticTesting, setHapticTesting] = useState(false);
+  const [otaBusy, setOtaBusy] = useState(false);
+  const [otaProgress, setOtaProgress] = useState('');
+  const [fwVersionInput, setFwVersionInput] = useState('');
+  const [fwUrlInput, setFwUrlInput] = useState('');
+  const [fwNotesInput, setFwNotesInput] = useState('');
+  const bandFwMatch = bleState.lastRawPacket?.match(/(?:^|[,;\s])FW\s*:\s*([^\s,;]+)/i);
+  const bandFw = bandFwMatch?.[1] || '—';
+
+  const checkAndPushOta = async () => {
+    if (!isLiveBle) {
+      showToast('Connect the band first (needs native BLE build)');
+      return;
+    }
+    if (otaBusy) return;
+    setOtaBusy(true);
+    setOtaProgress('Checking cloud…');
+    try {
+      const release = await restFetchActiveFirmware();
+      if (!release) {
+        showToast('No active firmware release in cloud');
+        return;
+      }
+      setOtaProgress(`Downloading ${release.version}…`);
+      const bin = await downloadFirmwareBin(release.download_url);
+      const crc = crc32Bytes(bin);
+      setOtaProgress(`Pushing ${bin.byteLength} bytes…`);
+      await bleService.pushFirmwareOta(bin, crc, (sent, total) => {
+        setOtaProgress(`OTA ${Math.round((sent / total) * 100)}%`);
+      });
+      showToast('OTA sent — band should reboot');
+      setOtaProgress('Done — wait for reboot');
+    } catch (e: any) {
+      showToast(e?.message || 'OTA failed');
+      setOtaProgress('');
+    } finally {
+      setOtaBusy(false);
+    }
+  };
+
+  const publishFirmware = async () => {
+    if (!fwVersionInput.trim() || !fwUrlInput.trim()) {
+      showToast('Version and download URL required');
+      return;
+    }
+    setOtaBusy(true);
+    try {
+      await restPublishFirmware({
+        version: fwVersionInput.trim(),
+        download_url: fwUrlInput.trim(),
+        notes: fwNotesInput.trim() || undefined,
+      });
+      showToast(`Published firmware ${fwVersionInput.trim()} as active`);
+    } catch (e: any) {
+      showToast(e?.message || 'Publish failed');
+    } finally {
+      setOtaBusy(false);
+    }
+  };
   const initials = userName
     .split(' ')
     .filter(Boolean)
@@ -50,7 +130,11 @@ export const ProfileScreen: React.FC = () => {
           <View style={{ flex: 1 }}>
             <Text style={[styles.userName, { color: colors.textPrimary }]}>{userName}</Text>
             <Text style={[styles.userRole, { color: colors.textSecondary }]}>
-              ID: SC-92841 • Premium Health Tier
+              {isSuperAdmin
+                ? 'Super Admin • full settings access'
+                : userEmail
+                  ? userEmail
+                  : 'Premium Health Tier'}
             </Text>
           </View>
           <TouchableOpacity
@@ -86,7 +170,7 @@ export const ProfileScreen: React.FC = () => {
 
         <View style={styles.deviceSpecsRow}>
           <Text style={[styles.specText, { color: colors.textMuted }]}>
-            Firmware: v2.4.1 (BLE 5.2)
+            Firmware: {bandFw}
           </Text>
           <Text style={[styles.specText, { color: colors.textMuted }]}>
             MAC: C4:7F:51:8A:1E:09
@@ -177,6 +261,60 @@ export const ProfileScreen: React.FC = () => {
           />
         </View>
 
+        {/* Hold to test band vibration motor */}
+        <TouchableOpacity
+          style={[
+            styles.hapticTestBtn,
+            {
+              backgroundColor: hapticTesting ? colors.primary : colors.surfaceSoft,
+              borderColor: colors.cardBorder,
+              opacity: isLiveBle ? 1 : 0.55,
+            },
+          ]}
+          activeOpacity={0.85}
+          delayPressIn={0}
+          onPressIn={() => {
+            if (!isLiveBle) {
+              showToast('Connect the band first to test vibration');
+              return;
+            }
+            setHapticTesting(true);
+            startBandHapticTest();
+          }}
+          onPressOut={() => {
+            setHapticTesting(false);
+            stopBandHapticTest();
+          }}
+        >
+          <MaterialCommunityIcons
+            name="vibrate"
+            size={18}
+            color={hapticTesting ? '#ffffff' : colors.primary}
+          />
+          <View style={{ flex: 1 }}>
+            <Text
+              style={[
+                styles.prefLabel,
+                { color: hapticTesting ? '#ffffff' : colors.textPrimary },
+              ]}
+            >
+              Test Band Vibration
+            </Text>
+            <Text
+              style={[
+                styles.prefSub,
+                { color: hapticTesting ? 'rgba(255,255,255,0.85)' : colors.textMuted },
+              ]}
+            >
+              {isLiveBle
+                ? hapticTesting
+                  ? 'Motor ON — release to stop'
+                  : 'Press & hold to vibrate the band'
+                : 'Connect STRESSCARE_BAND first'}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
         {/* Cloud Sync Button */}
         <TouchableOpacity
           style={[styles.syncButton, { backgroundColor: colors.primary }]}
@@ -189,8 +327,148 @@ export const ProfileScreen: React.FC = () => {
             <Feather name="cloud" size={16} color="#ffffff" />
           )}
           <Text style={styles.syncButtonText}>
-            {isSyncing ? 'Synchronizing Cloud Database...' : 'Sync Data with Cloud (Firestore)'}
+            {isSyncing ? 'Uploading feature windows…' : 'Sync Features + Labels to Cloud'}
           </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Super Admin only */}
+      {isSuperAdmin ? (
+        <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Super Admin</Text>
+          <Text style={[styles.adminHint, { color: colors.textMuted }]}>
+            Visible only for superadmin@stresscare.app. Synced to Supabase profile.
+          </Text>
+
+          <View style={styles.prefRow}>
+            <View style={styles.prefLeft}>
+              <MaterialCommunityIcons name="compare-horizontal" size={18} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.prefLabel, { color: colors.textPrimary }]}>
+                  Dual ML Compare
+                </Text>
+                <Text style={[styles.prefSub, { color: colors.textMuted }]}>
+                  Phone model + band RF together; Dashboard shows both labels
+                </Text>
+              </View>
+            </View>
+            <Switch
+              value={dualMlCompare}
+              onValueChange={setDualMlCompare}
+              thumbColor={dualMlCompare ? colors.primary : '#ccc'}
+              trackColor={{ false: '#767577', true: colors.primaryLight }}
+            />
+          </View>
+
+          <View style={styles.prefRow}>
+            <View style={styles.prefLeft}>
+              <Feather name="eye-off" size={18} color={colors.primary} />
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.prefLabel, { color: colors.textPrimary }]}>
+                  Bypass Sensor Filters
+                </Text>
+                <Text style={[styles.prefSub, { color: colors.textMuted }]}>
+                  Skip OLED “sensor not aligned” screens; show main vitals
+                </Text>
+              </View>
+            </View>
+            <Switch
+              value={bypassSensorFilters}
+              onValueChange={setBypassSensorFilters}
+              thumbColor={bypassSensorFilters ? colors.primary : '#ccc'}
+              trackColor={{ false: '#767577', true: colors.primaryLight }}
+            />
+          </View>
+
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginTop: 8 }]}>
+            Firmware OTA
+          </Text>
+          <Text style={[styles.adminHint, { color: colors.textMuted }]}>
+            Upload .bin to Supabase Storage, paste public URL + version, Publish, then Push to band
+            (native BLE build required).
+          </Text>
+          <TextInput
+            style={[styles.otaInput, { color: colors.textPrimary, borderColor: colors.cardBorder }]}
+            placeholder="Version e.g. 1.4.1"
+            placeholderTextColor={colors.textMuted}
+            value={fwVersionInput}
+            onChangeText={setFwVersionInput}
+          />
+          <TextInput
+            style={[styles.otaInput, { color: colors.textPrimary, borderColor: colors.cardBorder }]}
+            placeholder="https://…/firmware.bin"
+            placeholderTextColor={colors.textMuted}
+            autoCapitalize="none"
+            value={fwUrlInput}
+            onChangeText={setFwUrlInput}
+          />
+          <TextInput
+            style={[styles.otaInput, { color: colors.textPrimary, borderColor: colors.cardBorder }]}
+            placeholder="Notes (optional)"
+            placeholderTextColor={colors.textMuted}
+            value={fwNotesInput}
+            onChangeText={setFwNotesInput}
+          />
+          <TouchableOpacity
+            style={[styles.syncButton, { backgroundColor: colors.primary, opacity: otaBusy ? 0.7 : 1 }]}
+            onPress={publishFirmware}
+            disabled={otaBusy}
+          >
+            <Feather name="upload-cloud" size={16} color="#fff" />
+            <Text style={styles.syncButtonText}>Publish Active Release</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.syncButton,
+              { backgroundColor: colors.accent, opacity: otaBusy || !isLiveBle ? 0.55 : 1 },
+            ]}
+            onPress={checkAndPushOta}
+            disabled={otaBusy || !isLiveBle}
+          >
+            {otaBusy ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : (
+              <Feather name="download" size={16} color="#fff" />
+            )}
+            <Text style={styles.syncButtonText}>
+              {otaProgress || 'Download & Push OTA to Band'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {/* Firmware check for all users */}
+      <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Band Firmware</Text>
+        <Text style={[styles.prefSub, { color: colors.textMuted, marginBottom: 8 }]}>
+          Connected band reports: {bandFw}
+        </Text>
+        <TouchableOpacity
+          style={[
+            styles.syncButton,
+            { backgroundColor: colors.primary, opacity: otaBusy || !isLiveBle ? 0.55 : 1 },
+          ]}
+          onPress={async () => {
+            try {
+              const release = await restFetchActiveFirmware();
+              if (!release) {
+                showToast('No cloud firmware release');
+                return;
+              }
+              if (bandFw !== '—' && compareSemverLike(release.version, bandFw) <= 0) {
+                showToast(`Band is up to date (${bandFw})`);
+                return;
+              }
+              showToast(`Update available: ${release.version}`);
+              if (isLiveBle) await checkAndPushOta();
+            } catch (e: any) {
+              showToast(e?.message || 'Check failed');
+            }
+          }}
+          disabled={otaBusy}
+        >
+          <Feather name="refresh-cw" size={16} color="#fff" />
+          <Text style={styles.syncButtonText}>Check for Firmware Update</Text>
         </TouchableOpacity>
       </View>
 
@@ -355,6 +633,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: 12,
   },
+  adminHint: {
+    fontSize: 11,
+    marginBottom: 4,
+    marginTop: -6,
+  },
+  otaInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    marginTop: 8,
+  },
   prefRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -376,6 +667,16 @@ const styles = StyleSheet.create({
   prefSub: {
     fontSize: 11,
     marginTop: 2,
+  },
+  hapticTestBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 4,
   },
   syncButton: {
     flexDirection: 'row',

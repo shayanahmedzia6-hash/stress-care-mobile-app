@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,445 +6,499 @@ import {
   ScrollView,
   TouchableOpacity,
 } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useStressCare } from '../context/StressCareContext';
 import { LightColors, DarkColors } from '../theme/colors';
-import { CircularGauge } from '../components/CircularGauge';
 import { SparklineChart } from '../components/SparklineChart';
 
 export const DashboardScreen: React.FC = () => {
-  const { vitals, isDarkMode, openOverlay, setCurrentTab } = useStressCare();
+  const {
+    vitals,
+    waveforms,
+    isDarkMode,
+    openOverlay,
+    setCurrentTab,
+    userName,
+    toggleDarkMode,
+    isLiveBle,
+    mlPrediction,
+    mlWindowProgress,
+    isSuperAdmin,
+    dualMlCompare,
+    deviceMlPrediction,
+  } = useStressCare();
   const colors = isDarkMode ? DarkColors : LightColors;
+
+  const firstName = userName.split(' ')[0] || 'Alex';
+  const initials = userName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('') || 'AM';
+
+  const dateStr = useMemo(() => {
+    return new Date().toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric',
+    });
+  }, []);
+
+  const modelLabel = mlPrediction
+    ? mlPrediction.labelText === 'Stress'
+      ? 'Stress'
+      : 'No Stress'
+    : null;
+
+  const statusLabel = modelLabel ?? 'Waiting';
+
+  const statusBody = !modelLabel
+    ? isLiveBle
+      ? 'Collecting a 60-second window for the on-device model…'
+      : 'Connect the band to start 60-second stress classification.'
+    : modelLabel === 'Stress'
+      ? 'Model classified this window as Stress. Consider a short breathing break.'
+      : 'Model classified this window as No Stress. Autonomic state looks balanced.';
+
+  const hrWave =
+    waveforms.heartRate.length >= 2
+      ? waveforms.heartRate.slice(-16)
+      : [vitals.heartRate || 70, vitals.heartRate || 70];
+  const gsrWave =
+    waveforms.gsr.length >= 2
+      ? waveforms.gsr.slice(-16)
+      : [vitals.gsrMicrosiemens, vitals.gsrMicrosiemens];
+  const tempWave =
+    waveforms.temp.length >= 2
+      ? waveforms.temp.slice(-16)
+      : [vitals.skinTempCelsius, vitals.skinTempCelsius];
+  const motionWave =
+    waveforms.accel.length >= 2
+      ? waveforms.accel.slice(-16)
+      : [vitals.accelMagnitude, vitals.accelMagnitude];
 
   return (
     <ScrollView
       style={styles.container}
-      contentContainerStyle={styles.contentContainer}
+      contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
-      {/* Hero Stress Gauge Card */}
-      <View
-        style={[
-          styles.card,
-          {
-            backgroundColor: colors.cardBackground,
-            borderColor: colors.cardBorder,
-          },
-        ]}
-      >
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={[styles.cardTitle, { color: colors.textPrimary }]}>
-              Current Stress State
-            </Text>
-            <Text style={[styles.cardSubtitle, { color: colors.textSecondary }]}>
-              Continuous Wearable Bio-Feedback
-            </Text>
-          </View>
+      {/* Greeting header */}
+      <View style={styles.greetingRow}>
+        <View>
+          <Text style={[styles.dateText, { color: colors.textSecondary }]}>{dateStr}</Text>
+          <Text style={[styles.helloText, { color: colors.textPrimary }]}>
+            Hello, {firstName} 👋
+          </Text>
+        </View>
+        <View style={styles.greetingActions}>
           <TouchableOpacity
-            style={[styles.actionTag, { backgroundColor: colors.surfaceSoft, borderColor: colors.cardBorder }]}
-            onPress={() => openOverlay('CALIBRATION')}
+            style={[styles.roundBtn, { backgroundColor: colors.cardBackground }]}
+            onPress={toggleDarkMode}
           >
-            <Feather name="sliders" size={13} color={colors.primary} />
-            <Text style={[styles.actionTagText, { color: colors.primary }]}>Calibrate</Text>
+            <Ionicons
+              name={isDarkMode ? 'sunny' : 'moon'}
+              size={18}
+              color={isDarkMode ? '#FBBF24' : colors.primary}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.roundBtn, { backgroundColor: colors.cardBackground }]}
+            onPress={() => openOverlay('NOTIFICATIONS')}
+          >
+            <Ionicons name="notifications-outline" size={18} color={colors.textSecondary} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.avatar, { backgroundColor: colors.primary }]}
+            onPress={() => setCurrentTab('PROFILE')}
+          >
+            <Text style={styles.avatarText}>{initials}</Text>
           </TouchableOpacity>
         </View>
-
-        <CircularGauge score={vitals.stressScore} size={180} />
-
-        <View style={styles.gaugeFooter}>
-          <Text style={[styles.footerStatus, { color: colors.textSecondary }]}>
-            Physiological Load:{' '}
-            <Text style={{ fontWeight: '700', color: colors.textPrimary }}>
-              {vitals.stressCategory === 'HIGH'
-                ? 'Elevated Sympathetic Tone'
-                : vitals.stressCategory === 'ELEVATED'
-                ? 'Mild Stress Reaction'
-                : 'Balanced Parasympathetic State'}
-            </Text>
-          </Text>
-        </View>
       </View>
 
-      {/* Quick Interventions Launchers */}
-      <View style={styles.actionsRow}>
-        <TouchableOpacity
-          style={[styles.quickActionButton, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
-          onPress={() => openOverlay('GUIDED_BREATHING')}
-          activeOpacity={0.8}
-        >
-          <LinearGradient
-            colors={['#10b981', '#059669']}
-            style={styles.actionIconContainer}
-          >
-            <Ionicons name="leaf-outline" size={20} color="#ffffff" />
-          </LinearGradient>
-          <Text style={[styles.quickActionTitle, { color: colors.textPrimary }]}>Box Breathing</Text>
-          <Text style={[styles.quickActionSub, { color: colors.textMuted }]}>4-4-4-4 Cycle</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.quickActionButton, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
-          onPress={() => openOverlay('AUDIO_PLAYER')}
-          activeOpacity={0.8}
-        >
-          <LinearGradient
-            colors={['#3b82f6', '#1d4ed8']}
-            style={styles.actionIconContainer}
-          >
-            <Ionicons name="headset-outline" size={20} color="#ffffff" />
-          </LinearGradient>
-          <Text style={[styles.quickActionTitle, { color: colors.textPrimary }]}>Binaural Beats</Text>
-          <Text style={[styles.quickActionSub, { color: colors.textMuted }]}>432 Hz Sound</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.quickActionButton, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
-          onPress={() => openOverlay('MIGRAINE_DETAIL')}
-          activeOpacity={0.8}
-        >
-          <LinearGradient
-            colors={['#8b5cf6', '#6d28d9']}
-            style={styles.actionIconContainer}
-          >
-            <Ionicons name="thunderstorm-outline" size={20} color="#ffffff" />
-          </LinearGradient>
-          <Text style={[styles.quickActionTitle, { color: colors.textPrimary }]}>Migraine Risk</Text>
-          <Text style={[styles.quickActionSub, { color: colors.textMuted }]}>AI Forecast</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* Primary Biometric Metrics Grid */}
-      <Text style={[styles.sectionHeading, { color: colors.textPrimary }]}>Live Biometrics</Text>
-
-      <View style={styles.metricsGrid}>
-        {/* Heart Rate */}
-        <View style={[styles.metricCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-          <View style={styles.metricCardTop}>
-            <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>Heart Rate</Text>
-            <Ionicons name="heart" size={18} color="#ef4444" />
-          </View>
-          <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
-            {vitals.heartRate} <Text style={styles.metricUnit}>BPM</Text>
-          </Text>
-          <SparklineChart data={[68, 70, 72, 75, 71, 74, vitals.heartRate]} color="#ef4444" height={36} />
-        </View>
-
-        {/* HRV RMSSD */}
-        <View style={[styles.metricCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-          <View style={styles.metricCardTop}>
-            <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>HRV (RMSSD)</Text>
-            <Ionicons name="pulse" size={18} color="#10b981" />
-          </View>
-          <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
-            {vitals.hrvRmssd} <Text style={styles.metricUnit}>ms</Text>
-          </Text>
-          <SparklineChart data={[55, 58, 60, 56, 59, vitals.hrvRmssd]} color="#10b981" height={36} />
-        </View>
-
-        {/* Electrodermal GSR */}
-        <View style={[styles.metricCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-          <View style={styles.metricCardTop}>
-            <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>GSR (Skin Conduct.)</Text>
-            <Ionicons name="water-outline" size={18} color="#0284c7" />
-          </View>
-          <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
-            {vitals.gsrMicrosiemens} <Text style={styles.metricUnit}>μS</Text>
-          </Text>
-          <SparklineChart data={[2.1, 2.3, 2.2, 2.5, 2.4, vitals.gsrMicrosiemens]} color="#0284c7" height={36} />
-        </View>
-
-        {/* Skin Temperature */}
-        <View style={[styles.metricCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-          <View style={styles.metricCardTop}>
-            <Text style={[styles.metricLabel, { color: colors.textSecondary }]}>Skin Temp</Text>
-            <MaterialCommunityIcons name="thermometer" size={18} color="#f59e0b" />
-          </View>
-          <Text style={[styles.metricValue, { color: colors.textPrimary }]}>
-            {vitals.skinTempCelsius}° <Text style={styles.metricUnit}>C</Text>
-          </Text>
-          <SparklineChart data={[34.0, 34.1, 34.1, 34.2, vitals.skinTempCelsius]} color="#f59e0b" height={36} />
-        </View>
-      </View>
-
-      {/* Wearable OLED Screen Mirror */}
-      <View
-        style={[
-          styles.oledCard,
-          {
-            backgroundColor: isDarkMode ? '#0a0f1d' : '#f0f7ff',
-            borderColor: isDarkMode ? '#1e293b' : '#c8dcf5',
-          },
-        ]}
-      >
-        <View style={styles.oledHeader}>
-          <View style={styles.oledHeaderLeft}>
-            <MaterialCommunityIcons name="watch" size={16} color={colors.primary} />
-            <Text style={[styles.oledLabel, { color: colors.textSecondary }]}>
-              Wearable OLED Display Mirror
-            </Text>
-          </View>
-          <Text style={[styles.oledLiveTag, { color: colors.accent }]}>● LIVE</Text>
-        </View>
-
-        <View style={styles.oledScreen}>
-          <Text style={styles.oledTextHeader}>STRESSCARE BAND</Text>
-          <View style={styles.oledRow}>
-            <Text style={styles.oledMetricText}>
-              HR: <Text style={styles.oledBrightText}>{vitals.heartRate} bpm</Text>
-            </Text>
-            <Text style={styles.oledMetricText}>
-              STRESS: <Text style={styles.oledBrightText}>{vitals.stressScore}%</Text>
-            </Text>
-          </View>
-          <View style={styles.oledRow}>
-            <Text style={styles.oledMetricText}>
-              GSR: <Text style={styles.oledBrightText}>{vitals.gsrMicrosiemens} μS</Text>
-            </Text>
-            <Text style={styles.oledMetricText}>
-              BATT: <Text style={styles.oledBrightText}>{vitals.batteryPercent}%</Text>
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* PSS Assessment Prompt */}
+      {/* Wearable card */}
       <TouchableOpacity
-        style={[
-          styles.pssBanner,
-          {
-            backgroundColor: colors.cardBackground,
-            borderColor: colors.cardBorder,
-          },
-        ]}
-        onPress={() => openOverlay('PSS_QUESTIONNAIRE')}
-        activeOpacity={0.8}
+        style={[styles.wearableCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
+        onPress={() => openOverlay('BLE_PAIRING')}
+        activeOpacity={0.85}
       >
-        <View style={[styles.pssIconCircle, { backgroundColor: colors.surfaceSoft }]}>
-          <Feather name="clipboard" size={22} color={colors.primary} />
+        <View style={styles.wearableLeft}>
+          <View style={[styles.bleIconBox, { backgroundColor: isDarkMode ? '#1E293B' : '#F0F4FA' }]}>
+            <Ionicons name="bluetooth" size={22} color={colors.primary} />
+          </View>
+          <View>
+            <View style={styles.bandNameRow}>
+              <Text style={[styles.bandName, { color: colors.textPrimary }]}>
+                {vitals.isBandConnected ? vitals.deviceName : 'StressCare Band 2.0'}
+              </Text>
+              <View
+                style={[
+                  styles.liveDot,
+                  { backgroundColor: vitals.isBandConnected ? colors.statusOnline : '#9CA3AF' },
+                ]}
+              />
+            </View>
+            <Text style={[styles.bandSub, { color: vitals.isBandConnected ? colors.primary : colors.textSecondary }]}>
+              {vitals.isBandConnected
+                ? isLiveBle
+                  ? 'Live Stream • ESP32-S3 BLE'
+                  : 'Connected • Streaming'
+                : 'Disconnected • Tap to scan'}
+            </Text>
+          </View>
         </View>
-        <View style={styles.pssContent}>
-          <Text style={[styles.pssTitle, { color: colors.textPrimary }]}>
-            Perceived Stress Scale (PSS-10)
-          </Text>
-          <Text style={[styles.pssSub, { color: colors.textSecondary }]}>
-            Standardized clinical questionnaire to calibrate subjective stress.
-          </Text>
+        <View style={styles.wearableRight}>
+          <View style={styles.statChip}>
+            <Ionicons name="battery-half" size={14} color={colors.statusOnline} />
+            <Text style={[styles.statText, { color: colors.textPrimary }]}>{vitals.batteryPercent}%</Text>
+          </View>
+          <View style={styles.statChip}>
+            <MaterialCommunityIcons name="signal" size={14} color={colors.primary} />
+            <Text style={[styles.statMuted, { color: colors.textSecondary }]}>-62 dBm</Text>
+          </View>
         </View>
-        <Feather name="chevron-right" size={20} color={colors.textMuted} />
       </TouchableOpacity>
+
+      {/* Stress card — binary ML label only (no % / gauge) */}
+      <TouchableOpacity
+        style={[styles.stressCard, { backgroundColor: colors.stressCardBg }]}
+        onPress={() => setCurrentTab('MONITORING')}
+        activeOpacity={0.9}
+      >
+        <View style={styles.stressInfo}>
+          <View style={styles.stressTitleRow}>
+            <Ionicons name="water" size={16} color={colors.primary} />
+            <Text
+              style={[
+                styles.stressTitle,
+                {
+                  color:
+                    modelLabel === 'Stress'
+                      ? '#EF4444'
+                      : modelLabel === 'No Stress'
+                        ? '#16A34A'
+                        : colors.textPrimary,
+                },
+              ]}
+            >
+              {statusLabel}
+            </Text>
+          </View>
+          <Text style={[styles.stressBody, { color: colors.textSecondary }]}>{statusBody}</Text>
+          <Text style={[styles.predicted, { color: colors.primary }]}>
+            {mlPrediction
+              ? `Model: ${modelLabel}${mlPrediction.quality === 'PROVISIONAL' ? ' • provisional' : ''}`
+              : isLiveBle
+                ? `Window ${Math.round(mlWindowProgress * 100)}% — then Stress / No Stress`
+                : 'Binary model: Stress or No Stress'}
+          </Text>
+          {isSuperAdmin && dualMlCompare ? (
+            <View style={styles.dualCompareBox}>
+              <Text style={[styles.dualTitle, { color: colors.textPrimary }]}>
+                Dual ML Compare
+              </Text>
+              <Text style={[styles.dualLine, { color: colors.textSecondary }]}>
+                Phone:{' '}
+                {mlPrediction
+                  ? `${modelLabel} (${Math.round(mlPrediction.probabilityStress * 100)}%)`
+                  : 'waiting…'}
+              </Text>
+              <Text style={[styles.dualLine, { color: colors.textSecondary }]}>
+                Band RF:{' '}
+                {deviceMlPrediction
+                  ? `${deviceMlPrediction.labelText}${
+                      deviceMlPrediction.probabilityPct != null
+                        ? ` (${deviceMlPrediction.probabilityPct}%)`
+                        : ''
+                    }`
+                  : isLiveBle
+                    ? 'waiting…'
+                    : 'connect band'}
+              </Text>
+              {mlPrediction &&
+              deviceMlPrediction &&
+              (deviceMlPrediction.labelText === 'Stress' ||
+                deviceMlPrediction.labelText === 'No Stress') ? (
+                <Text
+                  style={[
+                    styles.dualMatch,
+                    {
+                      color:
+                        (modelLabel === 'Stress' &&
+                          deviceMlPrediction.labelText === 'Stress') ||
+                        (modelLabel === 'No Stress' &&
+                          deviceMlPrediction.labelText === 'No Stress')
+                          ? '#16A34A'
+                          : '#EF4444',
+                    },
+                  ]}
+                >
+                  {(modelLabel === 'Stress' &&
+                    deviceMlPrediction.labelText === 'Stress') ||
+                  (modelLabel === 'No Stress' &&
+                    deviceMlPrediction.labelText === 'No Stress')
+                    ? 'Labels MATCH'
+                    : 'Labels DIFFER'}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </View>
+      </TouchableOpacity>
+
+      {/* 4 mini metrics */}
+      <View style={styles.metricsRow}>
+        <MiniMetric
+          title="Heart Rate"
+          value={`${vitals.heartRate || '--'}`}
+          unit="BPM"
+          sub="Resting: 60-100"
+          icon="heart"
+          iconColor={colors.heartRate}
+          iconBg={colors.heartRateBg}
+          wave={hrWave}
+          waveColor={colors.heartRate}
+          colors={colors}
+        />
+        <MiniMetric
+          title="Skin Cond."
+          value={vitals.gsrMicrosiemens.toFixed(1)}
+          unit="µS"
+          sub="Tonic: Mod"
+          icon="pulse"
+          iconColor={colors.gsr}
+          iconBg={colors.gsrBg}
+          wave={gsrWave}
+          waveColor={colors.gsr}
+          colors={colors}
+        />
+        <MiniMetric
+          title="Skin Temp"
+          value={vitals.skinTempCelsius.toFixed(1)}
+          unit="°C"
+          sub="Normal"
+          icon="thermometer"
+          iconColor={colors.skinTemp}
+          iconBg={colors.skinTempBg}
+          wave={tempWave}
+          waveColor={colors.skinTemp}
+          colors={colors}
+        />
+        <MiniMetric
+          title="Motion"
+          value={vitals.accelMagnitude.toFixed(2)}
+          unit="g"
+          sub="Stillness"
+          icon="walk"
+          iconColor={colors.motion}
+          iconBg={colors.motionBg}
+          wave={motionWave}
+          waveColor={colors.motion}
+          colors={colors}
+        />
+      </View>
+
+      <Text style={[styles.quickHeading, { color: colors.textPrimary }]}>Quick Actions</Text>
+      <View style={styles.quickRow}>
+        <QuickAction
+          title={'Live\nMonitor'}
+          icon="heart"
+          iconColor="#2563EB"
+          bg={isDarkMode ? '#1E293B' : '#DBEAFE'}
+          onPress={() => setCurrentTab('MONITORING')}
+          textColor={colors.textPrimary}
+        />
+        <QuickAction
+          title={'Box\nBreathing'}
+          icon="leaf"
+          iconColor="#0D9488"
+          bg={isDarkMode ? '#1E293B' : '#CCFBF1'}
+          onPress={() => openOverlay('GUIDED_BREATHING')}
+          textColor={colors.textPrimary}
+        />
+        <QuickAction
+          title={'History\nTrends'}
+          icon="time"
+          iconColor="#4F46E5"
+          bg={isDarkMode ? '#1E293B' : '#E0E7FF'}
+          onPress={() => setCurrentTab('ANALYTICS')}
+          textColor={colors.textPrimary}
+        />
+        <QuickAction
+          title={'Calibrate\nBand'}
+          icon="options"
+          iconColor="#CA8A04"
+          bg={isDarkMode ? '#1E293B' : '#FEF9C3'}
+          onPress={() => openOverlay('CALIBRATION')}
+          textColor={colors.textPrimary}
+        />
+        <QuickAction
+          title={'Weekly\nPSS'}
+          icon="clipboard"
+          iconColor="#DB2777"
+          bg={isDarkMode ? '#1E293B' : '#FCE7F3'}
+          onPress={() => openOverlay('PSS_QUESTIONNAIRE')}
+          textColor={colors.textPrimary}
+        />
+      </View>
     </ScrollView>
   );
 };
 
+const MiniMetric = ({
+  title,
+  value,
+  unit,
+  sub,
+  icon,
+  iconColor,
+  iconBg,
+  wave,
+  waveColor,
+  colors,
+}: any) => (
+  <View style={[styles.miniCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
+    <View style={[styles.miniIcon, { backgroundColor: iconBg }]}>
+      <Ionicons name={icon} size={12} color={iconColor} />
+    </View>
+    <Text style={[styles.miniTitle, { color: colors.textMuted }]} numberOfLines={1}>
+      {title}
+    </Text>
+    <View style={styles.miniValueRow}>
+      <Text style={[styles.miniValue, { color: colors.textPrimary }]}>{value}</Text>
+      <Text style={[styles.miniUnit, { color: colors.textMuted }]}>{unit}</Text>
+    </View>
+    <Text style={[styles.miniSub, { color: colors.textMuted }]} numberOfLines={1}>
+      {sub}
+    </Text>
+    <SparklineChart data={wave} color={waveColor} width={56} height={18} showArea={false} />
+  </View>
+);
+
+const QuickAction = ({ title, icon, iconColor, bg, onPress, textColor }: any) => (
+  <TouchableOpacity style={[styles.quickCard, { backgroundColor: bg }]} onPress={onPress} activeOpacity={0.85}>
+    <Ionicons name={icon} size={18} color={iconColor} />
+    <Text style={[styles.quickTitle, { color: textColor }]}>{title}</Text>
+  </TouchableOpacity>
+);
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  contentContainer: {
-    padding: 16,
-    paddingBottom: 24,
-    gap: 16,
-  },
-  card: {
-    borderRadius: 20,
-    padding: 20,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  cardSubtitle: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  actionTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
-  actionTagText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  gaugeFooter: {
-    alignItems: 'center',
-    marginTop: 16,
+  container: { flex: 1 },
+  content: {
+    paddingHorizontal: 14,
     paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(0,0,0,0.05)',
-  },
-  footerStatus: {
-    fontSize: 13,
-  },
-  actionsRow: {
-    flexDirection: 'row',
+    paddingBottom: 24,
     gap: 10,
   },
-  quickActionButton: {
-    flex: 1,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
+  greetingRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
+    marginBottom: 2,
   },
-  actionIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+  dateText: { fontSize: 11.5, fontWeight: '600' },
+  helloText: { fontSize: 22, fontWeight: '800', marginTop: 2 },
+  greetingActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  roundBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
-  },
-  quickActionTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  quickActionSub: {
-    fontSize: 10,
-    marginTop: 2,
-    textAlign: 'center',
-  },
-  sectionHeading: {
-    fontSize: 16,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  metricsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  metricCard: {
-    width: '48%',
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
     elevation: 1,
   },
-  metricCardTop: {
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  wearableCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
-  },
-  metricLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  metricValue: {
-    fontSize: 20,
-    fontWeight: '800',
-    marginBottom: 4,
-  },
-  metricUnit: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  oledCard: {
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-  },
-  oledHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  oledHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  oledLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  oledLiveTag: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  oledScreen: {
-    backgroundColor: '#050a14',
-    borderRadius: 10,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#1e3a5f',
-  },
-  oledTextHeader: {
-    color: '#38bdf8',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-    marginBottom: 8,
-  },
-  oledRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginVertical: 2,
-  },
-  oledMetricText: {
-    color: '#94a3b8',
-    fontSize: 12,
-    fontFamily: 'monospace',
-  },
-  oledBrightText: {
-    color: '#f8fafc',
-    fontWeight: '700',
-  },
-  pssBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
     borderRadius: 16,
     borderWidth: 1,
-    gap: 12,
+    padding: 12,
+    elevation: 2,
   },
-  pssIconCircle: {
+  wearableLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  bleIconBox: {
     width: 44,
     height: 44,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pssContent: {
+  bandNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  bandName: { fontSize: 14, fontWeight: '700' },
+  liveDot: { width: 8, height: 8, borderRadius: 4 },
+  bandSub: { fontSize: 10.5, marginTop: 2, fontWeight: '600' },
+  wearableRight: { alignItems: 'flex-end', gap: 4 },
+  statChip: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  statText: { fontSize: 11, fontWeight: '700' },
+  statMuted: { fontSize: 10 },
+  stressCard: {
+    borderRadius: 20,
+    padding: 16,
+    elevation: 2,
+  },
+  stressInfo: { flex: 1 },
+  stressTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stressTitle: { fontSize: 22, fontWeight: '800' },
+  stressBody: { fontSize: 12, lineHeight: 16, marginTop: 4 },
+  predicted: { fontSize: 10.5, fontWeight: '700', marginTop: 6 },
+  dualCompareBox: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(0,0,0,0.08)',
+    gap: 2,
+  },
+  dualTitle: { fontSize: 11, fontWeight: '800', marginBottom: 2 },
+  dualLine: { fontSize: 11, fontWeight: '600' },
+  dualMatch: { fontSize: 11, fontWeight: '800', marginTop: 4 },
+  metricsRow: { flexDirection: 'row', gap: 6 },
+  miniCard: {
     flex: 1,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 8,
+    alignItems: 'flex-start',
+    gap: 2,
   },
-  pssTitle: {
-    fontSize: 14,
+  miniIcon: {
+    width: 22,
+    height: 22,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  miniTitle: { fontSize: 9.5, fontWeight: '600' },
+  miniValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 2 },
+  miniValue: { fontSize: 14, fontWeight: '800' },
+  miniUnit: { fontSize: 9, fontWeight: '600' },
+  miniSub: { fontSize: 8.5, marginBottom: 2 },
+  quickHeading: { fontSize: 16, fontWeight: '700', marginTop: 4 },
+  quickRow: { flexDirection: 'row', gap: 6 },
+  quickCard: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 78,
+  },
+  quickTitle: {
+    fontSize: 10,
     fontWeight: '700',
-  },
-  pssSub: {
-    fontSize: 11,
-    marginTop: 2,
+    textAlign: 'center',
+    lineHeight: 13,
   },
 });

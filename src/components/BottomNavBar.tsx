@@ -13,18 +13,29 @@ interface TabItem {
 
 const tabs: TabItem[] = [
   { key: 'DASHBOARD', label: 'Home', iconName: 'home' },
-  { key: 'MONITORING', label: 'Live Vitals', iconName: 'pulse' },
-  { key: 'ANALYTICS', label: 'Trends', iconName: 'stats-chart' },
-  { key: 'INTERVENTIONS', label: 'Relief', iconName: 'leaf' },
+  { key: 'MONITORING', label: 'Monitoring', iconName: 'heart' },
+  { key: 'ANALYTICS', label: 'History', iconName: 'time' },
+  { key: 'INTERVENTIONS', label: 'Interventions', iconName: 'leaf' },
   { key: 'PROFILE', label: 'Profile', iconName: 'person' },
 ];
 
 export const BottomNavBar: React.FC = () => {
-  const { currentTab, setCurrentTab, isDarkMode } = useStressCare();
+  const { currentTab, setCurrentTab, isDarkMode, activeOverlay } = useStressCare();
   const colors = isDarkMode ? DarkColors : LightColors;
 
+  if (activeOverlay !== 'NONE') return null;
+
   return (
-    <View style={[styles.container, { backgroundColor: colors.navBackground, borderTopColor: colors.cardBorder }]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.navBackground,
+          borderColor: colors.cardBorder,
+          shadowColor: '#000',
+        },
+      ]}
+    >
       {tabs.map((tab) => {
         const isActive = currentTab === tab.key;
         const color = isActive ? colors.navActive : colors.navInactive;
@@ -36,11 +47,17 @@ export const BottomNavBar: React.FC = () => {
             onPress={() => setCurrentTab(tab.key)}
             activeOpacity={0.7}
           >
-            <Ionicons name={tab.iconName} size={22} color={color} />
+            <View
+              style={[
+                styles.iconWrap,
+                isActive && { backgroundColor: colors.primary + '1F' },
+              ]}
+            >
+              <Ionicons name={tab.iconName} size={20} color={color} />
+            </View>
             <Text style={[styles.tabLabel, { color, fontWeight: isActive ? '700' : '500' }]}>
               {tab.label}
             </Text>
-            {isActive && <View style={[styles.activeIndicator, { backgroundColor: colors.navActive }]} />}
           </TouchableOpacity>
         );
       })}
@@ -51,28 +68,34 @@ export const BottomNavBar: React.FC = () => {
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    height: 64,
-    borderTopWidth: 1,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1,
+    borderBottomWidth: 0,
     alignItems: 'center',
     justifyContent: 'space-around',
     paddingHorizontal: 8,
+    paddingVertical: 6,
+    elevation: 8,
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: -2 },
   },
   tabButton: {
     alignItems: 'center',
     justifyContent: 'center',
     flex: 1,
-    height: '100%',
-    position: 'relative',
+    paddingVertical: 4,
+  },
+  iconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabLabel: {
-    fontSize: 11,
-    marginTop: 3,
-  },
-  activeIndicator: {
-    width: 16,
-    height: 3,
-    borderRadius: 2,
-    position: 'absolute',
-    bottom: 4,
+    fontSize: 10,
+    marginTop: 2,
   },
 });

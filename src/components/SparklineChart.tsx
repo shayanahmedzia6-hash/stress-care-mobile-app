@@ -10,6 +10,7 @@ interface SparklineChartProps {
   height?: number;
   width?: number;
   showArea?: boolean;
+  strokeWidth?: number;
 }
 
 export const SparklineChart: React.FC<SparklineChartProps> = ({
@@ -18,6 +19,7 @@ export const SparklineChart: React.FC<SparklineChartProps> = ({
   height = 70,
   width,
   showArea = true,
+  strokeWidth = 2.5,
 }) => {
   const { isDarkMode } = useStressCare();
   const colors = isDarkMode ? DarkColors : LightColors;
@@ -44,19 +46,27 @@ export const SparklineChart: React.FC<SparklineChartProps> = ({
   }, '');
 
   const areaPath = `${linePath} L ${chartWidth} ${height} L 0 ${height} Z`;
+  const gradId = `sparklineGrad_${strokeColor.replace('#', '')}_${Math.round(height)}`;
 
   return (
     <View style={[styles.container, { height, width: chartWidth }]}>
       <Svg width={chartWidth} height={height}>
         <Defs>
-          <LinearGradient id="sparklineGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+          <LinearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
             <Stop offset="0%" stopColor={strokeColor} stopOpacity={0.35} />
             <Stop offset="100%" stopColor={strokeColor} stopOpacity={0.0} />
           </LinearGradient>
         </Defs>
 
-        {showArea && <Path d={areaPath} fill="url(#sparklineGrad)" />}
-        <Path d={linePath} fill="none" stroke={strokeColor} strokeWidth={2.5} strokeLinecap="round" />
+        {showArea && <Path d={areaPath} fill={`url(#${gradId})`} />}
+        <Path
+          d={linePath}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </Svg>
     </View>
   );
