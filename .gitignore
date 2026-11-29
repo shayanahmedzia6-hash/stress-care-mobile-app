@@ -61,6 +61,10 @@ sketch_jan9a/build/
 *.bin
 *.map
 
+# Next.js admin
+stress-care-admin/.next/
+stress-care-admin/out/
+
 # Supabase CLI local cache
 supabase/.temp/
 

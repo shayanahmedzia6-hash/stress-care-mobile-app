@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   Switch,
   ActivityIndicator,
-  TextInput,
 } from 'react-native';
 import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useStressCare } from '../context/StressCareContext';
@@ -18,10 +17,7 @@ import {
   crc32Bytes,
   downloadFirmwareBin,
 } from '../services/FirmwareOtaService';
-import {
-  restFetchActiveFirmware,
-  restPublishFirmware,
-} from '../lib/supabase';
+import { restFetchActiveFirmware } from '../lib/supabase';
 
 export const ProfileScreen: React.FC = () => {
   const {
@@ -52,9 +48,6 @@ export const ProfileScreen: React.FC = () => {
   const [hapticTesting, setHapticTesting] = useState(false);
   const [otaBusy, setOtaBusy] = useState(false);
   const [otaProgress, setOtaProgress] = useState('');
-  const [fwVersionInput, setFwVersionInput] = useState('');
-  const [fwUrlInput, setFwUrlInput] = useState('');
-  const [fwNotesInput, setFwNotesInput] = useState('');
   const bandFwMatch = bleState.lastRawPacket?.match(/(?:^|[,;\s])FW\s*:\s*([^\s,;]+)/i);
   const bandFw = bandFwMatch?.[1] || '—';
 
@@ -84,26 +77,6 @@ export const ProfileScreen: React.FC = () => {
     } catch (e: any) {
       showToast(e?.message || 'OTA failed');
       setOtaProgress('');
-    } finally {
-      setOtaBusy(false);
-    }
-  };
-
-  const publishFirmware = async () => {
-    if (!fwVersionInput.trim() || !fwUrlInput.trim()) {
-      showToast('Version and download URL required');
-      return;
-    }
-    setOtaBusy(true);
-    try {
-      await restPublishFirmware({
-        version: fwVersionInput.trim(),
-        download_url: fwUrlInput.trim(),
-        notes: fwNotesInput.trim() || undefined,
-      });
-      showToast(`Published firmware ${fwVersionInput.trim()} as active`);
-    } catch (e: any) {
-      showToast(e?.message || 'Publish failed');
     } finally {
       setOtaBusy(false);
     }
@@ -381,42 +354,12 @@ export const ProfileScreen: React.FC = () => {
           </View>
 
           <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginTop: 8 }]}>
-            Firmware OTA
+            Firmware OTA (field)
           </Text>
           <Text style={[styles.adminHint, { color: colors.textMuted }]}>
-            Upload .bin to Supabase Storage, paste public URL + version, Publish, then Push to band
-            (native BLE build required).
+            Cloud publish lives in the Product Admin web app. Here you can download the active
+            release and push it to the band over BLE (native build required).
           </Text>
-          <TextInput
-            style={[styles.otaInput, { color: colors.textPrimary, borderColor: colors.cardBorder }]}
-            placeholder="Version e.g. 1.4.1"
-            placeholderTextColor={colors.textMuted}
-            value={fwVersionInput}
-            onChangeText={setFwVersionInput}
-          />
-          <TextInput
-            style={[styles.otaInput, { color: colors.textPrimary, borderColor: colors.cardBorder }]}
-            placeholder="https://…/firmware.bin"
-            placeholderTextColor={colors.textMuted}
-            autoCapitalize="none"
-            value={fwUrlInput}
-            onChangeText={setFwUrlInput}
-          />
-          <TextInput
-            style={[styles.otaInput, { color: colors.textPrimary, borderColor: colors.cardBorder }]}
-            placeholder="Notes (optional)"
-            placeholderTextColor={colors.textMuted}
-            value={fwNotesInput}
-            onChangeText={setFwNotesInput}
-          />
-          <TouchableOpacity
-            style={[styles.syncButton, { backgroundColor: colors.primary, opacity: otaBusy ? 0.7 : 1 }]}
-            onPress={publishFirmware}
-            disabled={otaBusy}
-          >
-            <Feather name="upload-cloud" size={16} color="#fff" />
-            <Text style={styles.syncButtonText}>Publish Active Release</Text>
-          </TouchableOpacity>
           <TouchableOpacity
             style={[
               styles.syncButton,
@@ -637,14 +580,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginBottom: 4,
     marginTop: -6,
-  },
-  otaInput: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    marginTop: 8,
   },
   prefRow: {
     flexDirection: 'row',
