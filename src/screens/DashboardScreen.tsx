@@ -26,6 +26,7 @@ export const DashboardScreen: React.FC = () => {
     isSuperAdmin,
     dualMlCompare,
     deviceMlPrediction,
+    modelUpdateAvailable,
   } = useStressCare();
   const colors = isDarkMode ? DarkColors : LightColors;
 
@@ -118,6 +119,23 @@ export const DashboardScreen: React.FC = () => {
         </View>
       </View>
 
+      {modelUpdateAvailable ? (
+        <TouchableOpacity
+          style={[
+            styles.updateBanner,
+            { backgroundColor: isDarkMode ? '#134e4a' : '#ccfbf1', borderColor: colors.primary },
+          ]}
+          onPress={() => openOverlay('MODEL_UPDATE')}
+          activeOpacity={0.85}
+        >
+          <Ionicons name="cloud-download-outline" size={18} color={colors.primary} />
+          <Text style={[styles.updateBannerText, { color: colors.textPrimary }]}>
+            Stress detection update available
+          </Text>
+          <Text style={[styles.updateBannerCta, { color: colors.primary }]}>Open</Text>
+        </TouchableOpacity>
+      ) : null}
+
       {/* Wearable card */}
       <TouchableOpacity
         style={[styles.wearableCard, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}
@@ -200,7 +218,7 @@ export const DashboardScreen: React.FC = () => {
                 Dual ML Compare
               </Text>
               <Text style={[styles.dualLine, { color: colors.textSecondary }]}>
-                Phone:{' '}
+                Phone RF:{' '}
                 {mlPrediction
                   ? `${modelLabel} (${Math.round(mlPrediction.probabilityStress * 100)}%)`
                   : 'waiting…'}
@@ -417,6 +435,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  updateBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  updateBannerText: { flex: 1, fontSize: 13, fontWeight: '600' },
+  updateBannerCta: { fontSize: 13, fontWeight: '700' },
   wearableCard: {
     flexDirection: 'row',
     justifyContent: 'space-between',

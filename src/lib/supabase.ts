@@ -11,6 +11,15 @@ const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/,
 const SUPABASE_ANON_KEY = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
 const SESSION_KEY = '@stresscare/supabase_session';
 
+/** Must match AndroidManifest / app.json scheme (native APK). */
+export const OAUTH_SCHEME = 'com.stresscare.app';
+export const OAUTH_CALLBACK_PATH = 'auth/callback';
+
+export function getSupabaseConfig() {
+  assertConfig();
+  return { url: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY };
+}
+
 export type SupabaseSession = {
   access_token: string;
   refresh_token: string;
@@ -131,22 +140,34 @@ async function fetchUser(accessToken: string): Promise<SupabaseSession['user']> 
 
 /**
  * Google OAuth via Supabase authorize URL + Expo auth session.
- * Requires Google provider enabled in Supabase + redirect URLs allow-listed.
+ *
+ * Supabase Auth → URL Configuration → Redirect URLs must include:
+ *   com.stresscare.app://auth/callback
+ * (matches AndroidManifest scheme `com.stresscare.app`).
  */
 export async function restSignInWithGoogle(): Promise<SupabaseSession> {
   assertConfig();
-  const redirectTo = AuthSession.makeRedirectUri({
-    scheme: 'stresscare',
-    path: 'auth/callback',
-  });
+  const redirectTo = getOAuthRedirectUri();
 
   const authUrl =
     `${SUPABASE_URL}/auth/v1/authorize?provider=google` +
     `&redirect_to=${encodeURIComponent(redirectTo)}`;
 
-  const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectTo);
+  const result = await Promise.race([
+    WebBrowser.openAuthSessionAsync(authUrl, redirectTo),
+    new Promise<{ type: 'timeout' }>((resolve) =>
+      setTimeout(() => resolve({ type: 'timeout' }), 120_000)
+    ),
+  ]);
+
+  if (result.type === 'timeout') {
+    throw new Error('Google sign-in timed out. Try again.');
+  }
+  if (result.type === 'cancel' || result.type === 'dismiss') {
+    throw new Error('Google sign-in cancelled');
+  }
   if (result.type !== 'success' || !('url' in result) || !result.url) {
-    throw new Error(result.type === 'cancel' ? 'Google sign-in cancelled' : 'Google sign-in failed');
+    throw new Error('Google sign-in failed');
   }
 
   const params = parseParamsFromUrl(result.url);
@@ -175,8 +196,8 @@ export async function restSignInWithGoogle(): Promise<SupabaseSession> {
 
 export function getOAuthRedirectUri(): string {
   return AuthSession.makeRedirectUri({
-    scheme: 'stresscare',
-    path: 'auth/callback',
+    scheme: OAUTH_SCHEME,
+    path: OAUTH_CALLBACK_PATH,
   });
 }
 
@@ -195,10 +216,42 @@ export async function restSignOut(): Promise<void> {
   }
 }
 
-export async function restUpsertProfile(row: Record<string, unknown>): Promise<void> {
+export async function restRefreshSession(): Promise<SupabaseSession | null> {
   assertConfig();
   const session = await loadSession();
-  if (!session?.access_token) return;
+  if (!session?.refresh_token) return session;
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+    method: 'POST',
+    headers: authHeaders(),
+    body: JSON.stringify({ refresh_token: session.refresh_token }),
+  });
+  if (!res.ok) return session;
+  const data = await res.json();
+  if (!data?.access_token) return session;
+  const next: SupabaseSession = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token || session.refresh_token,
+    expires_at: data.expires_at,
+    user: data.user || session.user,
+  };
+  await saveSession(next);
+  return next;
+}
+
+export async function restUpsertProfile(row: Record<string, unknown>): Promise<void> {
+  assertConfig();
+  let session = await loadSession();
+  if (!session?.access_token) {
+    throw new Error('Not signed in — please sign in again');
+  }
+  const expired =
+    typeof session.expires_at === 'number' && session.expires_at * 1000 < Date.now() + 30_000;
+  if (expired) {
+    session = (await restRefreshSession()) || session;
+  }
+  if (!session?.access_token) {
+    throw new Error('Session expired — please sign in again');
+  }
   const res = await fetch(`${SUPABASE_URL}/rest/v1/profiles?on_conflict=id`, {
     method: 'POST',
     headers: {
@@ -209,7 +262,9 @@ export async function restUpsertProfile(row: Record<string, unknown>): Promise<v
     },
     body: JSON.stringify(row),
   });
-  if (!res.ok) console.warn('[supabase] profile upsert failed', res.status);
+  if (!res.ok) {
+    throw new Error(await parseError(res));
+  }
 }
 
 export type ProfileRow = {
@@ -296,6 +351,41 @@ export async function restFetchActiveFirmware(): Promise<FirmwareReleaseRow | nu
     return null;
   }
   const rows = (await res.json()) as FirmwareReleaseRow[];
+  return rows?.[0] ?? null;
+}
+
+export type ModelReleaseRow = {
+  id: string;
+  version: string;
+  status: string;
+  active: boolean;
+  changelog: string | null;
+  mobile_download_url: string | null;
+  mobile_model_sha256: string | null;
+  firmware_download_url: string | null;
+  firmware_bin_sha256: string | null;
+  published_at: string | null;
+};
+
+/** Current published paired model (JSON + matching .bin). */
+export async function restFetchActiveModelRelease(): Promise<ModelReleaseRow | null> {
+  assertConfig();
+  const session = await loadSession();
+  if (!session?.access_token) return null;
+  const select =
+    'id,version,status,active,changelog,mobile_download_url,mobile_model_sha256,firmware_download_url,firmware_bin_sha256,published_at';
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/model_releases?active=eq.true&status=eq.published&order=published_at.desc&limit=1&select=${select}`,
+    {
+      method: 'GET',
+      headers: authHeaders({ Authorization: `Bearer ${session.access_token}` }),
+    }
+  );
+  if (!res.ok) {
+    console.warn('[supabase] model_releases fetch failed', res.status);
+    return null;
+  }
+  const rows = (await res.json()) as ModelReleaseRow[];
   return rows?.[0] ?? null;
 }
 

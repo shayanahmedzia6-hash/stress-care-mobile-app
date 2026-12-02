@@ -37,7 +37,7 @@
 #include <string.h>
 #include "StressCare_RF_Model.h"
 
-#define FW_VERSION "1.4.0-rf11-ota"
+#define FW_VERSION "1.5.1-rf11-v2"
 #define SDA_PIN 21
 #define SCL_PIN 22
 #define GSR_PIN 34
@@ -54,7 +54,7 @@
 
 // Early enum so Arduino auto-prototypes compile
 enum class PredKind : uint8_t { Waiting, Invalid, Stress, NonStress };
-enum class UiMode : uint8_t { Boot, SensorMissing, WearGlove, Main };
+enum class UiMode : uint8_t { Boot, SensorMissing, WearGlove, Updating, Main };
 
 // Timing
 const uint32_t WINDOW_MS = 60000;
@@ -427,7 +427,8 @@ bool otaBegin(size_t size, uint32_t crcExpect) {
   windowRunning = false;
   notifyBleLine("OTA:READY");
   Serial.printf("OTA BEGIN size=%u crc=%08lx\n", (unsigned)size, (unsigned long)crcExpect);
-  strncpy(localStressLine, "OTA UPDATE", sizeof(localStressLine));
+  strncpy(localStressLine, "UPDATING", sizeof(localStressLine));
+  uiMode = UiMode::Updating;
   oledForceRedraw = true;
   return true;
 }
@@ -447,6 +448,7 @@ void otaWriteChunk(const uint8_t *data, size_t len) {
     char msg[48];
     snprintf(msg, sizeof(msg), "OTA:PROG,%u,%u", (unsigned)otaReceived, (unsigned)otaExpected);
     notifyBleLine(msg);
+    oledForceRedraw = true;
   }
 }
 
@@ -983,7 +985,7 @@ void drawWearGloveScreen() {
   display.setTextColor(SH110X_WHITE);
   display.setTextSize(1);
   display.setCursor(8, 0);
-  display.print("WEAR GLOVE PROPERLY");
+  display.print("WEAR GLOVE");
   display.drawLine(0, 10, 127, 10, SH110X_WHITE);
   display.setCursor(0, 18);
   display.print(healthMsg);
@@ -991,6 +993,39 @@ void drawWearGloveScreen() {
   display.print(healthDetail);
   display.setCursor(0, 50);
   display.print("Align sensor & wait");
+  display.display();
+}
+
+// Full-screen while phone pushes band software (.bin)
+void drawUpdatingScreen() {
+  display.clearDisplay();
+  display.setTextColor(SH110X_WHITE);
+  display.setTextSize(1);
+  display.setCursor(28, 0);
+  display.print("UPDATING");
+  display.drawLine(0, 10, 127, 10, SH110X_WHITE);
+
+  display.setCursor(10, 18);
+  display.print("Installing update");
+  display.setCursor(22, 30);
+  display.print("Please wait...");
+
+  uint8_t pct = 0;
+  if (otaExpected > 0) {
+    uint32_t p = (otaReceived * 100UL) / otaExpected;
+    if (p > 100) p = 100;
+    pct = (uint8_t)p;
+  }
+
+  display.drawRect(8, 46, 112, 10, SH110X_WHITE);
+  uint8_t fill = (uint8_t)((pct * 110UL) / 100UL);
+  if (fill > 0) display.fillRect(9, 47, fill, 8, SH110X_WHITE);
+
+  display.setCursor(52, 58);
+  if (pct < 10) display.print(' ');
+  if (pct < 100) display.print(' ');
+  display.print(pct);
+  display.print('%');
   display.display();
 }
 
@@ -1112,6 +1147,12 @@ void drawMainUi(uint32_t now) {
 
 // Decide which UI mode + refresh OLED
 void updateHealthAndUiMode() {
+  // Band software / model install in progress — never show Wear Glove
+  if (otaActive) {
+    uiMode = UiMode::Updating;
+    return;
+  }
+
   // Super-admin bypass: show main vitals even if contact/filters fail
   if (bypassSensorFilters) {
     uiMode = UiMode::Main;
@@ -1174,7 +1215,9 @@ void updateOled() {
   oledForceRedraw = false;
   lastOledMs = now;
 
-  if (uiMode == UiMode::SensorMissing) {
+  if (uiMode == UiMode::Updating || otaActive) {
+    drawUpdatingScreen();
+  } else if (uiMode == UiMode::SensorMissing) {
     drawSensorMissingScreen();
   } else if (uiMode == UiMode::WearGlove) {
     drawWearGloveScreen();

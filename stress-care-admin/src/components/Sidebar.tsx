@@ -6,13 +6,13 @@ import { signOut } from '@/app/actions/auth';
 
 const NAV = [
   { href: '/', label: 'Dashboard' },
-  { href: '/firmware', label: 'Firmware' },
+  { href: '/models', label: 'Models' },
+  { href: '/firmware', label: 'Band software' },
   { href: '/users', label: 'Users' },
   { href: '/features', label: 'Features' },
 ] as const;
 
 const SOON = [
-  'Model releases',
   'Questionnaires',
   'Feedback',
   'Interventions',

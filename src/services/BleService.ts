@@ -4,9 +4,8 @@ import { Buffer } from 'buffer';
 import type { DiscoveredDevice } from '../types';
 
 /**
- * TEMP (Expo Go only): BlePlx is null in Expo Go. Keep as safety check, but when
- * building APK / `expo run:android`, native BLE must work — restore/verify full
- * scan-connect-notify path (.cursor/rules/ble-expo-go-temporary.mdc).
+ * Safety check only: Expo Go has no BlePlx. Production APK includes react-native-ble-plx
+ * and must use full BleManager (scan → connect → notify → OTA). Missing module = bad build.
  */
 function hasBleNativeModule(): boolean {
   return NativeModules?.BlePlx != null;
@@ -85,7 +84,7 @@ function parseFloatAny(raw: string, keys: string[]): number | null {
 }
 
 const BLE_UNAVAILABLE_MSG =
-  'Bluetooth native module missing. Use a development build (expo run:android), not Expo Go.';
+  'Bluetooth native module missing. Install the StressCare APK (native BLE build), not Expo Go.';
 
 class StressCareBleService {
   private manager: BleManager | null = null;

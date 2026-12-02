@@ -24,9 +24,9 @@ export default async function FirmwarePage() {
   return (
     <div className="mx-auto max-w-6xl space-y-8">
       <header>
-        <h1 className="text-2xl font-semibold text-slate-900">Firmware</h1>
+        <h1 className="text-2xl font-semibold text-slate-900">Band software</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Upload ESP32 `.bin` releases. Phones download the active row for BLE OTA.
+          Upload ESP32 `.bin` packages. Prefer publishing paired models under Models (JSON + .h + .bin together).
         </p>
       </header>
 

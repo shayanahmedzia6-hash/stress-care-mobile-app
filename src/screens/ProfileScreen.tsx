@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -11,13 +11,12 @@ import {
 import { Ionicons, Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useStressCare } from '../context/StressCareContext';
 import { LightColors, DarkColors } from '../theme/colors';
-import { bleService } from '../services/BleService';
+import { restFetchActiveModelRelease } from '../lib/supabase';
 import {
-  compareSemverLike,
-  crc32Bytes,
-  downloadFirmwareBin,
-} from '../services/FirmwareOtaService';
-import { restFetchActiveFirmware } from '../lib/supabase';
+  currentLoadedModelVersion,
+  getActiveModelVersion,
+  getPendingModelMeta,
+} from '../services/ModelUpdateService';
 
 export const ProfileScreen: React.FC = () => {
   const {
@@ -40,47 +39,40 @@ export const ProfileScreen: React.FC = () => {
     bypassSensorFilters,
     setBypassSensorFilters,
     bleState,
+    modelUpdateAvailable,
   } = useStressCare();
   const colors = isDarkMode ? DarkColors : LightColors;
 
   const [notifEnabled, setNotifEnabled] = useState(true);
   const [hapticEnabled, setHapticEnabled] = useState(true);
   const [hapticTesting, setHapticTesting] = useState(false);
-  const [otaBusy, setOtaBusy] = useState(false);
-  const [otaProgress, setOtaProgress] = useState('');
+  const [phoneModel, setPhoneModel] = useState(currentLoadedModelVersion());
+  const [cloudModel, setCloudModel] = useState<string | null>(null);
+  const [pendingVersion, setPendingVersion] = useState<string | null>(null);
   const bandFwMatch = bleState.lastRawPacket?.match(/(?:^|[,;\s])FW\s*:\s*([^\s,;]+)/i);
   const bandFw = bandFwMatch?.[1] || '—';
 
-  const checkAndPushOta = async () => {
-    if (!isLiveBle) {
-      showToast('Connect the band first (needs native BLE build)');
-      return;
-    }
-    if (otaBusy) return;
-    setOtaBusy(true);
-    setOtaProgress('Checking cloud…');
-    try {
-      const release = await restFetchActiveFirmware();
-      if (!release) {
-        showToast('No active firmware release in cloud');
-        return;
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [active, pending, release] = await Promise.all([
+          getActiveModelVersion(),
+          getPendingModelMeta(),
+          restFetchActiveModelRelease(),
+        ]);
+        if (cancelled) return;
+        setPhoneModel(active);
+        setPendingVersion(pending?.version || null);
+        setCloudModel(release?.version || null);
+      } catch {
+        // keep defaults
       }
-      setOtaProgress(`Downloading ${release.version}…`);
-      const bin = await downloadFirmwareBin(release.download_url);
-      const crc = crc32Bytes(bin);
-      setOtaProgress(`Pushing ${bin.byteLength} bytes…`);
-      await bleService.pushFirmwareOta(bin, crc, (sent, total) => {
-        setOtaProgress(`OTA ${Math.round((sent / total) * 100)}%`);
-      });
-      showToast('OTA sent — band should reboot');
-      setOtaProgress('Done — wait for reboot');
-    } catch (e: any) {
-      showToast(e?.message || 'OTA failed');
-      setOtaProgress('');
-    } finally {
-      setOtaBusy(false);
-    }
-  };
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [modelUpdateAvailable]);
   const initials = userName
     .split(' ')
     .filter(Boolean)
@@ -321,7 +313,7 @@ export const ProfileScreen: React.FC = () => {
                   Dual ML Compare
                 </Text>
                 <Text style={[styles.prefSub, { color: colors.textMuted }]}>
-                  Phone model + band RF together; Dashboard shows both labels
+                  Phone RF + band RF run separately; Dashboard compares both
                 </Text>
               </View>
             </View>
@@ -353,65 +345,45 @@ export const ProfileScreen: React.FC = () => {
             />
           </View>
 
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary, marginTop: 8 }]}>
-            Firmware OTA (field)
-          </Text>
-          <Text style={[styles.adminHint, { color: colors.textMuted }]}>
-            Cloud publish lives in the Product Admin web app. Here you can download the active
-            release and push it to the band over BLE (native build required).
-          </Text>
-          <TouchableOpacity
-            style={[
-              styles.syncButton,
-              { backgroundColor: colors.accent, opacity: otaBusy || !isLiveBle ? 0.55 : 1 },
-            ]}
-            onPress={checkAndPushOta}
-            disabled={otaBusy || !isLiveBle}
-          >
-            {otaBusy ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Feather name="download" size={16} color="#fff" />
-            )}
-            <Text style={styles.syncButtonText}>
-              {otaProgress || 'Download & Push OTA to Band'}
-            </Text>
-          </TouchableOpacity>
         </View>
       ) : null}
 
-      {/* Firmware check for all users */}
+      {/* Paired stress detection update (phone JSON + band .bin) */}
       <View style={[styles.card, { backgroundColor: colors.cardBackground, borderColor: colors.cardBorder }]}>
-        <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Band Firmware</Text>
-        <Text style={[styles.prefSub, { color: colors.textMuted, marginBottom: 8 }]}>
-          Connected band reports: {bandFw}
+        <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+          Stress detection update
         </Text>
+        <Text style={[styles.prefSub, { color: colors.textMuted, marginBottom: 6 }]}>
+          Phone model: {phoneModel}
+          {cloudModel ? ` · Cloud: ${cloudModel}` : ''}
+          {pendingVersion ? ` · Downloaded: ${pendingVersion}` : ''}
+        </Text>
+        <Text style={[styles.prefSub, { color: colors.textMuted, marginBottom: 8 }]}>
+          Band software: {bandFw}
+          {!isLiveBle ? ' (connect band to install)' : ''}
+        </Text>
+        {modelUpdateAvailable || (cloudModel && cloudModel !== phoneModel) ? (
+          <Text style={[styles.prefSub, { color: colors.primary, marginBottom: 8 }]}>
+            Stress detection update available
+          </Text>
+        ) : null}
+        {dualMlCompare && cloudModel && cloudModel !== phoneModel ? (
+          <Text style={[styles.prefSub, { color: '#b45309', marginBottom: 8 }]}>
+            Phone and band may be on different model versions until you install.
+          </Text>
+        ) : null}
         <TouchableOpacity
-          style={[
-            styles.syncButton,
-            { backgroundColor: colors.primary, opacity: otaBusy || !isLiveBle ? 0.55 : 1 },
-          ]}
-          onPress={async () => {
-            try {
-              const release = await restFetchActiveFirmware();
-              if (!release) {
-                showToast('No cloud firmware release');
-                return;
-              }
-              if (bandFw !== '—' && compareSemverLike(release.version, bandFw) <= 0) {
-                showToast(`Band is up to date (${bandFw})`);
-                return;
-              }
-              showToast(`Update available: ${release.version}`);
-              if (isLiveBle) await checkAndPushOta();
-            } catch (e: any) {
-              showToast(e?.message || 'Check failed');
-            }
-          }}
-          disabled={otaBusy}
+          style={[styles.syncButton, { backgroundColor: colors.primary }]}
+          onPress={() => openOverlay('MODEL_UPDATE')}
         >
-          <Feather name="refresh-cw" size={16} color="#fff" />
-          <Text style={styles.syncButtonText}>Check for Firmware Update</Text>
+          <Feather name="download-cloud" size={16} color="#fff" />
+          <Text style={styles.syncButtonText}>
+            {pendingVersion
+              ? 'Install on phone + band'
+              : modelUpdateAvailable || (cloudModel && cloudModel !== phoneModel)
+                ? 'Download / Install update'
+                : 'Check for stress detection update'}
+          </Text>
         </TouchableOpacity>
       </View>
 

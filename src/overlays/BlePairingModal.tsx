@@ -35,7 +35,7 @@ export const BlePairingModal: React.FC = () => {
   useEffect(() => {
     if (!visible) return;
     if (!bleService.isAvailable()) {
-      showToast('BLE needs a dev build (Expo Go mein native Bluetooth nahi hota)');
+      showToast('Bluetooth native module missing — install the StressCare APK (not Expo Go)');
       return;
     }
     let cancelled = false;
@@ -86,10 +86,10 @@ export const BlePairingModal: React.FC = () => {
               <Feather name="alert-circle" size={16} color={colors.danger} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.connectedTitle, { color: colors.textPrimary }]}>
-                  Expo Go: Bluetooth unavailable
+                  Bluetooth misconfigured
                 </Text>
                 <Text style={[styles.connectedMeta, { color: colors.textMuted }]}>
-                  Auth/UI works here. For live BLE use a dev build (`npx expo run:android`).
+                  Native BLE module not loaded. Use the StressCare APK / `expo run:android` build — Expo Go cannot pair the band.
                 </Text>
               </View>
             </View>

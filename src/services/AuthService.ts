@@ -47,16 +47,21 @@ export async function ensureProfile(params: {
   phone?: string;
 }): Promise<void> {
   const isAdmin = isSuperAdminEmail(params.email);
-  await restUpsertProfile({
-    id: params.userId,
-    email: params.email.toLowerCase(),
-    full_name: params.fullName || (isAdmin ? SUPER_ADMIN.displayName : null),
-    first_name: isAdmin ? SUPER_ADMIN.firstName : null,
-    last_name: isAdmin ? SUPER_ADMIN.lastName : null,
-    phone: params.phone || null,
-    is_super_admin: isAdmin,
-    updated_at: new Date().toISOString(),
-  });
+  try {
+    await restUpsertProfile({
+      id: params.userId,
+      email: params.email.toLowerCase(),
+      full_name: params.fullName || (isAdmin ? SUPER_ADMIN.displayName : null),
+      first_name: isAdmin ? SUPER_ADMIN.firstName : null,
+      last_name: isAdmin ? SUPER_ADMIN.lastName : null,
+      phone: params.phone || null,
+      is_super_admin: isAdmin,
+      updated_at: new Date().toISOString(),
+    });
+  } catch (e) {
+    // Don't block auth if profile bootstrap fails — ProfileCompleteScreen will retry.
+    console.warn('[auth] ensureProfile failed', e);
+  }
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<AuthResult> {

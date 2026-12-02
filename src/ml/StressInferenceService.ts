@@ -1,53 +1,12 @@
-import modelWeights from '../../assets/ml/model_weights.json';
-import { LABEL_MAPPING, ML_THRESHOLD } from './featuresConfig';
+import { ML_THRESHOLD } from './featuresConfig';
 import { extractFeatures } from './FeatureExtractor';
-import { normalizeFeatures } from './Scaler';
+import {
+  getActiveRfModel,
+  predictRfStressProbability,
+  RF_MODEL_VERSION,
+  RF_THRESHOLD,
+} from './RfPredictor';
 import type { MlPrediction, MlSample } from './types';
-
-type DenseLayer = {
-  kernel_shape: number[];
-  kernel: number[];
-  bias: number[];
-  activation: 'relu' | 'sigmoid' | string;
-};
-
-type ModelWeightsFile = {
-  format: string;
-  modelVersion: string;
-  threshold?: number;
-  validatedAgainstTflite?: boolean;
-  layers: DenseLayer[];
-};
-
-const weights = modelWeights as ModelWeightsFile;
-
-function denseForward(input: number[]): number {
-  let h = input.slice();
-  for (const layer of weights.layers) {
-    const [outDim, inDim] = layer.kernel_shape;
-    if (h.length !== inDim) {
-      throw new Error(`Layer expects in=${inDim}, got ${h.length}`);
-    }
-    const next = new Array(outDim).fill(0);
-    for (let o = 0; o < outDim; o++) {
-      let sum = layer.bias[o] ?? 0;
-      const row = o * inDim;
-      for (let i = 0; i < inDim; i++) {
-        sum += layer.kernel[row + i] * h[i];
-      }
-      if (layer.activation === 'relu') {
-        next[o] = sum > 0 ? sum : 0;
-      } else if (layer.activation === 'sigmoid') {
-        const x = Math.max(-60, Math.min(60, sum));
-        next[o] = 1 / (1 + Math.exp(-x));
-      } else {
-        next[o] = sum;
-      }
-    }
-    h = next;
-  }
-  return h[0] ?? 0;
-}
 
 function categoryFromScore(score: number): MlPrediction['category'] {
   if (score > 65) return 'HIGH';
@@ -56,25 +15,42 @@ function categoryFromScore(score: number): MlPrediction['category'] {
   return 'LOW';
 }
 
+/**
+ * Phone-side Random Forest (same trees as ESP32 StressCare_RF_Model.h).
+ * Runs independently of band RF for dual-compare.
+ */
 class StressInferenceService {
-  readonly modelVersion = weights.modelVersion || 'stresscare_binary_60s';
-  readonly threshold = weights.threshold ?? ML_THRESHOLD;
+  get modelVersion() {
+    return getActiveRfModel().version || RF_MODEL_VERSION;
+  }
+  readonly threshold = RF_THRESHOLD ?? ML_THRESHOLD ?? 0.5;
 
   /** Run on a closed 60s sample window. Returns null if features insufficient. */
   predictWindow(samples: MlSample[]): MlPrediction | null {
     const features = extractFeatures(samples);
     if (!features) return null;
 
-    const normalized = normalizeFeatures(features.values);
-    const probabilityStress = denseForward(normalized);
-    const label: 0 | 1 = probabilityStress >= this.threshold ? 1 : 0;
-    const labelText = (LABEL_MAPPING[String(label)] ||
-      (label === 1 ? 'Stress' : 'Non-stress')) as MlPrediction['labelText'];
+    // ESP32 RF order (11 raw features) — same as sketch_jan9a.ino
+    const rf11 = [
+      features.named.EDA_Mean,
+      features.named.EDA_Std,
+      features.named.TEMP_Mean,
+      features.named.TEMP_Std,
+      features.named.ACC_Mean,
+      features.named.ACC_Std,
+      features.named.ACC_Magnitude_Mean,
+      features.named.ACC_Magnitude_Std,
+      features.named.HR_Est_BPM,
+      features.named.HRV_RMSSD_Est_ms,
+      features.named.HRV_SDNN_Est_ms,
+    ];
 
-    // Map probability → 0..100 score for existing UI gauges
-    const stressScore = Math.round(
-      Math.min(100, Math.max(0, probabilityStress * 100))
-    );
+    const probabilityStress = predictRfStressProbability(rf11);
+    if (!Number.isFinite(probabilityStress)) return null;
+
+    const label: 0 | 1 = probabilityStress >= this.threshold ? 1 : 0;
+    const labelText = (label === 1 ? 'Stress' : 'Non-stress') as MlPrediction['labelText'];
+    const stressScore = Math.round(Math.min(100, Math.max(0, probabilityStress * 100)));
 
     return {
       probabilityStress,
@@ -83,8 +59,20 @@ class StressInferenceService {
       stressScore,
       category: categoryFromScore(stressScore),
       quality: features.quality,
-      features: features.values,
-      namedFeatures: features.named,
+      features: rf11,
+      namedFeatures: {
+        EDA_Mean: rf11[0],
+        EDA_Std: rf11[1],
+        TEMP_Mean: rf11[2],
+        TEMP_Std: rf11[3],
+        ACC_Mean: rf11[4],
+        ACC_Std: rf11[5],
+        ACC_Magnitude_Mean: rf11[6],
+        ACC_Magnitude_Std: rf11[7],
+        HR_Est_BPM: rf11[8],
+        HRV_RMSSD: rf11[9],
+        HRV_SDNN: rf11[10],
+      },
       modelVersion: this.modelVersion,
       windowStartMs: features.windowStartMs,
       windowEndMs: features.windowEndMs,

@@ -27,6 +27,7 @@ import { NotificationsOverlay } from './src/overlays/NotificationsOverlay';
 import { FeedbackOverlay } from './src/overlays/FeedbackOverlay';
 import { AuthOverlay } from './src/overlays/AuthOverlay';
 import { OnboardingOverlay } from './src/overlays/OnboardingOverlay';
+import { ModelUpdateOverlay } from './src/overlays/ModelUpdateOverlay';
 
 const MainAppContent: React.FC = () => {
   const { currentTab, isDarkMode, toastMessage } = useStressCare();
@@ -61,8 +62,20 @@ const MainAppContent: React.FC = () => {
         <FeedbackOverlay />
         <AuthOverlay />
         <OnboardingOverlay />
+        <ModelUpdateOverlay />
       </SafeAreaView>
     </LinearGradient>
+  );
+};
+
+const GlobalToast: React.FC = () => {
+  const { toastMessage, isDarkMode } = useStressCare();
+  const colors = isDarkMode ? DarkColors : LightColors;
+  if (!toastMessage) return null;
+  return (
+    <View style={[styles.toastBanner, { backgroundColor: colors.primary }]} pointerEvents="none">
+      <Text style={styles.toastText}>{toastMessage}</Text>
+    </View>
   );
 };
 
@@ -84,6 +97,7 @@ const RootNavigator: React.FC = () => {
       <>
         <StatusBar style={isDarkMode ? 'light' : 'dark'} />
         <OnboardingScreen />
+        <GlobalToast />
       </>
     );
   }
@@ -93,6 +107,7 @@ const RootNavigator: React.FC = () => {
       <>
         <StatusBar style={isDarkMode ? 'light' : 'dark'} />
         <AuthScreen />
+        <GlobalToast />
       </>
     );
   }
@@ -102,6 +117,7 @@ const RootNavigator: React.FC = () => {
       <>
         <StatusBar style={isDarkMode ? 'light' : 'dark'} />
         <ProfileCompleteScreen />
+        <GlobalToast />
       </>
     );
   }

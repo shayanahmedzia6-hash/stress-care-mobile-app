@@ -286,9 +286,7 @@ export const AuthScreen: React.FC = () => {
                   const result = await signInWithGoogle();
                   if (!result.ok) {
                     showToast(result.error || 'Google sign-in failed');
-                    if (/redirect/i.test(result.error || '')) {
-                      console.log('[oauth] redirect URI =', getOAuthRedirectUri());
-                    }
+                    console.log('[oauth] redirect URI =', getOAuthRedirectUri());
                     return;
                   }
                   await completeAuth({
@@ -297,6 +295,9 @@ export const AuthScreen: React.FC = () => {
                     isSuperAdmin: !!result.isSuperAdmin,
                   });
                   showToast(`Welcome, ${(result.name || 'User').split(' ')[0]}!`);
+                } catch (e: any) {
+                  showToast(e?.message || 'Google sign-in failed');
+                  console.log('[oauth] redirect URI =', getOAuthRedirectUri());
                 } finally {
                   setBusy(false);
                 }

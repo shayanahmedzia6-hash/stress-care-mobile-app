@@ -36,6 +36,7 @@ export const ProfileCompleteScreen: React.FC = () => {
   const [phone, setPhone] = useState('');
   const [allowUseData, setAllowUseData] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const gradient = isDarkMode
     ? (['#0F172A', '#0B0F19'] as const)
@@ -43,20 +44,27 @@ export const ProfileCompleteScreen: React.FC = () => {
 
   const onSubmit = async () => {
     if (!firstName.trim() || !lastName.trim()) {
-      showToast('Please enter first and last name');
+      const msg = 'Please enter first and last name';
+      setFormError(msg);
+      showToast(msg);
       return;
     }
     const ageNum = parseInt(age, 10);
     if (!Number.isFinite(ageNum) || ageNum < 13 || ageNum > 120) {
-      showToast('Enter a valid age (13–120)');
+      const msg = 'Enter a valid age (13–120)';
+      setFormError(msg);
+      showToast(msg);
       return;
     }
     if (!gender) {
-      showToast('Please select gender');
+      const msg = 'Please select gender';
+      setFormError(msg);
+      showToast(msg);
       return;
     }
     if (busy) return;
     setBusy(true);
+    setFormError(null);
     try {
       const result = await completeProfile({
         firstName: firstName.trim(),
@@ -67,7 +75,9 @@ export const ProfileCompleteScreen: React.FC = () => {
         allowUseData,
       });
       if (!result.ok) {
-        showToast(result.error || 'Could not save profile');
+        const msg = result.error || 'Could not save profile';
+        setFormError(msg);
+        showToast(msg);
         return;
       }
       showToast('Profile saved');
@@ -171,6 +181,10 @@ export const ProfileCompleteScreen: React.FC = () => {
               />
             </View>
 
+            {formError ? (
+              <Text style={[styles.formError, { color: '#DC2626' }]}>{formError}</Text>
+            ) : null}
+
             <TouchableOpacity
               style={[styles.primaryBtn, { backgroundColor: colors.primary, opacity: busy ? 0.7 : 1 }]}
               onPress={onSubmit}
@@ -216,6 +230,7 @@ const styles = StyleSheet.create({
   },
   allowTitle: { fontSize: 14, fontWeight: '700' },
   allowSub: { fontSize: 11, marginTop: 2 },
+  formError: { marginTop: 12, fontSize: 13, fontWeight: '600', textAlign: 'center' },
   primaryBtn: {
     marginTop: 16,
     borderRadius: 14,

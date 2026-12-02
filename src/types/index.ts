@@ -18,7 +18,8 @@ export type ActiveOverlay =
   | 'NOTIFICATIONS'
   | 'FEEDBACK'
   | 'AUTH'
-  | 'ONBOARDING';
+  | 'ONBOARDING'
+  | 'MODEL_UPDATE';
 
 export type StressCategory = 'LOW' | 'NORMAL' | 'ELEVATED' | 'HIGH';
 
@@ -105,7 +106,7 @@ export interface BleConnectionState {
   irValue: number;
 }
 
-/** Latest on-device TFLite window prediction (60s non-overlapping). */
+/** Latest phone-side RF prediction (60s window; independent of band RF). */
 export interface MlPredictionState {
   probabilityStress: number;
   labelText: 'Non-stress' | 'Stress';

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   MainTab,
@@ -159,6 +160,10 @@ interface StressCareContextType {
   // Notification / Toast
   toastMessage: string | null;
   showToast: (msg: string) => void;
+
+  /** Cloud published a newer paired model than phone active version */
+  modelUpdateAvailable: boolean;
+  refreshModelUpdateStatus: () => Promise<void>;
 }
 
 const defaultVitals: LiveVitals = {
@@ -286,10 +291,42 @@ export const StressCareProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   };
 
+  const [modelUpdateAvailable, setModelUpdateAvailable] = useState(false);
+
+  const refreshModelUpdateStatus = async () => {
+    try {
+      const { restFetchActiveModelRelease } = await import('../lib/supabase');
+      const {
+        getActiveModelVersion,
+      } = await import('../services/ModelUpdateService');
+      const [active, release] = await Promise.all([
+        getActiveModelVersion(),
+        restFetchActiveModelRelease(),
+      ]);
+      const newer =
+        !!release?.version &&
+        release.version !== active &&
+        !!release.mobile_download_url &&
+        !!release.firmware_download_url;
+      setModelUpdateAvailable(newer);
+    } catch {
+      // keep last known
+    }
+  };
+
   // Restore onboarding / auth gate + init SQLite
   useEffect(() => {
     (async () => {
       try {
+        try {
+          const { hydrateActiveRfModelFromDisk } = await import(
+            '../services/ModelUpdateService'
+          );
+          await hydrateActiveRfModelFromDisk();
+        } catch (e) {
+          console.warn('[StressCare] RF model hydrate skipped:', e);
+        }
+
         await databaseService.init();
         await databaseService.pruneOldReadings(30);
         await refreshStoredData();
@@ -368,6 +405,7 @@ export const StressCareProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             setAppPhase(
               profileDone || sessionAuth.isSuperAdmin ? 'main' : 'profile_complete'
             );
+            refreshModelUpdateStatus().catch(() => {});
             return;
           }
         } catch (e) {
@@ -376,6 +414,7 @@ export const StressCareProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
         if (authenticated === '1') {
           setAppPhase(profileDone ? 'main' : 'profile_complete');
+          refreshModelUpdateStatus().catch(() => {});
         } else if (onboardingDone === '1') {
           setAppPhase('auth');
         } else {
@@ -388,6 +427,39 @@ export const StressCareProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       }
     })();
   }, []);
+
+  // Realtime + foreground catch-up for model_releases publishes
+  useEffect(() => {
+    if (appPhase !== 'main') return;
+
+    let unsub: (() => void) | null = null;
+    let cancelled = false;
+
+    (async () => {
+      await refreshModelUpdateStatus();
+      if (cancelled) return;
+      const { subscribeModelReleasesPublished } = await import(
+        '../services/ModelReleaseRealtime'
+      );
+      unsub = subscribeModelReleasesPublished(() => {
+        showToast('New stress detection update available');
+        setModelUpdateAvailable(true);
+        refreshModelUpdateStatus().catch(() => {});
+        setActiveOverlay((cur) => (cur === 'NONE' ? 'MODEL_UPDATE' : cur));
+      });
+    })();
+
+    const onAppState = (state: AppStateStatus) => {
+      if (state === 'active') refreshModelUpdateStatus().catch(() => {});
+    };
+    const sub = AppState.addEventListener('change', onAppState);
+
+    return () => {
+      cancelled = true;
+      unsub?.();
+      sub.remove();
+    };
+  }, [appPhase]);
 
   useEffect(() => {
     vitalsRef.current = vitals;
@@ -600,7 +672,8 @@ export const StressCareProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       } = packet;
       setBleState((s) => ({ ...s, lastRawPacket: raw, irValue: ir, lastError: null }));
 
-      if (dualMlCompareRef.current && deviceMlLabel) {
+      // Band RF (independent) for dual-compare
+      if (deviceMlLabel) {
         setDeviceMlPrediction({
           labelText: mapDeviceMlLabel(deviceMlLabel),
           probabilityPct: deviceMlProbPct,
@@ -645,6 +718,7 @@ export const StressCareProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         category: LiveVitals['stressCategory'];
       } | null = null;
 
+      // Phone runs its own RF on the 60s BLE window (separate from band RF)
       if (closedWindow) {
         const prediction = stressInferenceService.predictWindow(closedWindow);
         if (prediction) {
@@ -688,7 +762,6 @@ export const StressCareProvider: React.FC<{ children: React.ReactNode }> = ({ ch
             })
             .catch(() => {});
 
-          // OLED write-back: match phone binary UI (Stress / No Stress)
           const oledLabel: 'STRESSED' | 'NO_STRESS' =
             prediction.label === 1 ? 'STRESSED' : 'NO_STRESS';
           lastOledStressRef.current = oledLabel;
@@ -1280,6 +1353,8 @@ export const StressCareProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         triggerSync,
         toastMessage,
         showToast,
+        modelUpdateAvailable,
+        refreshModelUpdateStatus,
       }}
     >
       {children}

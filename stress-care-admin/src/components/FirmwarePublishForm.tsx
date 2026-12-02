@@ -10,9 +10,9 @@ export function FirmwarePublishForm() {
 
   return (
     <form action={action} className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 className="text-lg font-semibold text-slate-900">Publish firmware</h2>
+      <h2 className="text-lg font-semibold text-slate-900">Publish band software</h2>
       <p className="text-sm text-slate-500">
-        Upload a `.bin`, set version, and activate for mobile BLE OTA.
+        Upload a `.bin` and set version. For stress-model updates, use Models so phone JSON and band .bin stay paired.
       </p>
 
       <label className="block text-sm">
@@ -50,7 +50,7 @@ export function FirmwarePublishForm() {
         disabled={pending}
         className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
       >
-        {pending ? 'Publishing…' : 'Publish active release'}
+        {pending ? 'Publishing…' : 'Publish active band software'}
       </button>
 
       {state.message ? (
